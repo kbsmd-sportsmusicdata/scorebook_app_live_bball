@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { COMMAND_HELP } from '../writers/commands.js';
 import { speechToCommand, speechRecognitionSupported } from '../writers/voice.js';
 
@@ -20,7 +20,30 @@ export default function CommandBar({ inputRef, rosters, onRun, disabled }) {
   const rostersRef = useRef(rosters);
   rostersRef.current = rosters;
 
+  // Leaving the game (Exit, or an import that swaps the screen) ends any
+  // listening, and a result that still arrives is dropped, so a play can
+  // never land in a different game.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      const r = recognitionRef.current;
+      if (r) {
+        r.onresult = null;
+        r.onerror = null;
+        r.onend = null;
+        try {
+          r.abort();
+        } catch {
+          // already stopped
+        }
+      }
+    };
+  }, []);
+
   const run = (command, heard) => {
+    if (!mountedRef.current) return;
     const result = onRunRef.current(command);
     const prefix = heard ? `Heard "${heard}" → ${command}: ` : '';
     setFeedback({ ok: result.ok, text: prefix + (result.ok ? result.message : result.error) });
@@ -39,6 +62,7 @@ export default function CommandBar({ inputRef, rosters, onRun, disabled }) {
     recognition.interimResults = false;
     recognition.maxAlternatives = 3;
     recognition.onresult = (event) => {
+      if (!mountedRef.current) return;
       const alternatives = Array.from(event.results[0] ?? []).map((a) => a.transcript);
       for (const heard of alternatives) {
         const parsed = speechToCommand(heard, rostersRef.current);
