@@ -135,6 +135,9 @@ describe('voice entry', () => {
     expect(say('away five three pointer')).toEqual({ ok: true, command: 'a5 3' });
     expect(say('home twenty one free throw made')).toEqual({ ok: true, command: 'h21 m' });
     expect(say('away ten missed three')).toEqual({ ok: true, command: 'a10 5' });
+    expect(say('home forty four made three pointer')).toEqual({ ok: true, command: 'h44 3' });
+    expect(say('away five made a three')).toEqual({ ok: true, command: 'a5 3' });
+    expect(say('home twelve made layup')).toEqual({ ok: true, command: 'h12 2' });
     expect(say('home 3 layup assist twelve')).toEqual({ ok: true, command: 'h3 2 a12' });
     expect(say('away team rebound')).toEqual({ ok: true, command: 'at r' });
     expect(say('home double zero defensive rebound')).toEqual({ ok: true, command: 'h00 d' });

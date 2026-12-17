@@ -24,6 +24,8 @@ const ACTIONS = [
   [['missed', 'free', 'throw'], 'x'], [['made', 'free', 'throw'], 'm'],
   [['missed', 'three', 'pointer'], '5'], [['missed', 'three'], '5'], [['miss', 'three'], '5'], [['three', 'pointer', 'missed'], '5'], [['three', 'missed'], '5'],
   [['missed', 'two'], '4'], [['miss', 'two'], '4'], [['missed', 'layup'], '4'], [['missed', 'jumper'], '4'], [['missed', 'shot'], '4'], [['two', 'missed'], '4'],
+  [['made', 'three', 'pointer'], '3'], [['made', 'three'], '3'], [['made', 'a', 'three'], '3'], [['three', 'pointer', 'made'], '3'], [['three', 'made'], '3'],
+  [['made', 'two'], '2'], [['made', 'layup'], '2'], [['made', 'jumper'], '2'], [['made', 'shot'], '2'], [['two', 'made'], '2'],
   [['three', 'pointer'], '3'], [['three'], '3'], [['trey'], '3'],
   [['two'], '2'], [['layup'], '2'], [['jumper'], '2'], [['bucket'], '2'], [['basket'], '2'], [['dunk'], '2'], [['made'], '2'],
   [['offensive', 'rebound'], 'o'], [['offensive', 'board'], 'o'],

@@ -49,8 +49,10 @@ export default function App() {
     );
   }
 
+  // Functional update: a commit that arrives late (a voice result) still
+  // appends to the newest game, never to the copy it was created with.
   const commitGroup = (inputs) => {
-    setGame(appendEvents(game, inputs));
+    setGame((current) => appendEvents(current, inputs));
     setUndoStack([]); // standard undo/redo semantic: any new action wipes redo history
     setPendingConfirm(false);
   };

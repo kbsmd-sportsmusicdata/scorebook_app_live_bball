@@ -13,9 +13,15 @@ export default function CommandBar({ inputRef, rosters, onRun, disabled }) {
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef(null);
   const voiceOk = speechRecognitionSupported();
+  // A voice result arrives after later renders; always run it against the
+  // newest game screen, not the one that was current when listening began.
+  const onRunRef = useRef(onRun);
+  onRunRef.current = onRun;
+  const rostersRef = useRef(rosters);
+  rostersRef.current = rosters;
 
   const run = (command, heard) => {
-    const result = onRun(command);
+    const result = onRunRef.current(command);
     const prefix = heard ? `Heard "${heard}" → ${command}: ` : '';
     setFeedback({ ok: result.ok, text: prefix + (result.ok ? result.message : result.error) });
     if (result.ok) setText('');
@@ -35,14 +41,14 @@ export default function CommandBar({ inputRef, rosters, onRun, disabled }) {
     recognition.onresult = (event) => {
       const alternatives = Array.from(event.results[0] ?? []).map((a) => a.transcript);
       for (const heard of alternatives) {
-        const parsed = speechToCommand(heard, rosters);
+        const parsed = speechToCommand(heard, rostersRef.current);
         if (parsed.ok) {
           run(parsed.command, heard);
           return;
         }
       }
       const heard = alternatives[0] ?? '';
-      setFeedback({ ok: false, text: `Heard "${heard}": ${speechToCommand(heard, rosters).error}` });
+      setFeedback({ ok: false, text: `Heard "${heard}": ${speechToCommand(heard, rostersRef.current).error}` });
     };
     recognition.onerror = (event) => setFeedback({ ok: false, text: `Voice: ${event.error === 'not-allowed' ? 'microphone access is off' : event.error}` });
     recognition.onend = () => setListening(false);
