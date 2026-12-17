@@ -38,9 +38,8 @@ describe('templateFor (inspector defaults follow the log)', () => {
     expect(templateFor('FT_MADE', completed).attemptOf).toEqual({ n: 1, of: 2 });
   });
 
-  it('PERIOD_START advances; PERIOD_END/LAST_TWO_START stay in the current period', () => {
+  it('PERIOD_START advances; PERIOD_END stays in the current period', () => {
     expect(templateFor('PERIOD_START', events).period).toBe(2);
     expect(templateFor('PERIOD_END', events).period).toBe(1);
-    expect(templateFor('LAST_TWO_START', events).period).toBe(1);
   });
 });

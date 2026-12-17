@@ -1,42 +1,52 @@
 import { useState } from 'react';
-import { WPBA } from '../rules/wpba.js';
+import { RULES } from '../rules/ncaa.js';
 import { periodLabel } from '../reducers/periodLabel.js';
 import { PlayerChip } from './ui.jsx';
 
-// The tap-friendly scoring surface (Phase 3). Input model is ACTION-FIRST,
-// then player — the pro-tool pattern from Reference Checkpoint #3: under live
-// pressure the scorer sees the action, then identifies the player. Tapping an
-// action arms it; tapping an on-court player chip commits the event.
+// The tap-friendly scoring surface. Input model is ACTION-FIRST, then
+// player: tap an action to arm it, then tap the player. After a shot or
+// turnover, the follow-up prompt (assist, block, rebound, steal) appears
+// above this surface; see writers/statPrompts.js.
 //
-// Fouls, subs, and timeouts open their own flows (wizard/dialogs) — this
-// surface only emits shot events and clock events directly.
+// Fouls and subs open their own flows (wizard/dialogs). Timeouts live on the
+// scoreboard (one button per type per team, plus Media TO).
+//
+// Each team shows who is on the court (● tap targets) and who is on the bench
+// (○ dimmed). Turnovers are TOV; "TO" is kept for timeouts.
 
 const SHOT_ACTIONS = [
-  { label: '2PT ✓', type: 'SHOT_MADE', payload: { points: 2, assistedBy: null } },
-  { label: '2PT ✗', type: 'SHOT_MISSED', payload: { shotValue: 2, assistedBy: null, reboundedBy: null } },
-  { label: '3PT ✓', type: 'SHOT_MADE', payload: { points: 3, assistedBy: null } },
-  { label: '3PT ✗', type: 'SHOT_MISSED', payload: { shotValue: 3, assistedBy: null, reboundedBy: null } },
+  { key: '2m', label: '2 ✓', type: 'SHOT_MADE', payload: { points: 2 }, tone: 'make' },
+  { key: '2x', label: '2 ✗', type: 'SHOT_MISSED', payload: { shotValue: 2 }, tone: 'miss' },
+  { key: '3m', label: '3 ✓', type: 'SHOT_MADE', payload: { points: 3 }, tone: 'make' },
+  { key: '3x', label: '3 ✗', type: 'SHOT_MISSED', payload: { shotValue: 3 }, tone: 'miss' },
+  // Quick free throws for when the foul itself isn't being logged (a missed
+  // FT asks who got the rebound). The foul wizard still records FTs on its own.
+  { key: 'ftm', label: 'FT ✓', type: 'FT_MADE', payload: {}, tone: 'make' },
+  { key: 'ftx', label: 'FT ✗', type: 'FT_MISSED', payload: {}, tone: 'miss' },
 ];
 
-export default function ScoringSurface({
-  game,
-  phase,
-  onCourt,
-  playerStats,
-  lastTwoArmed,
-  onCommitGroup,
-  onOpenFoul,
-  onOpenSub,
-  onOpenTimeout,
-}) {
-  const [armed, setArmed] = useState(null); // { team, actionIndex }
+// Stat buttons for plays that happen outside a shot (a loose-ball rebound,
+// a turnover with no shot). allowsTeam: the stat can go to the team.
+const STAT_ACTIONS = [
+  { key: 'oreb', label: 'OREB', type: 'REBOUND', payload: { offensive: true }, allowsTeam: true },
+  { key: 'dreb', label: 'DREB', type: 'REBOUND', payload: { offensive: false }, allowsTeam: true },
+  { key: 'ast', label: 'AST', type: 'ASSIST', payload: {} },
+  { key: 'tov', label: 'TOV', type: 'TURNOVER', payload: {}, allowsTeam: true },
+  { key: 'stl', label: 'STL', type: 'STEAL', payload: {} },
+  { key: 'blk', label: 'BLK', type: 'BLOCK', payload: {} },
+];
+
+const ALL_ACTIONS = [...SHOT_ACTIONS, ...STAT_ACTIONS];
+
+export default function ScoringSurface({ game, phase, onCourt, playerStats, onCommitGroup, onOpenFoul, onOpenSub }) {
+  const [armed, setArmed] = useState(null); // { team, key }
   const { rosters } = game;
   const playerById = (side, id) => rosters[side].players.find((p) => p.playerId === id) ?? { playerId: id, name: id, jersey: null };
+  const armedAction = armed ? ALL_ACTIONS.find((a) => a.key === armed.key) : null;
 
-  const tapPlayer = (team, playerId) => {
-    if (!armed || armed.team !== team) return;
-    const action = SHOT_ACTIONS[armed.actionIndex];
-    onCommitGroup([{ type: action.type, team, playerId, payload: structuredClone(action.payload) }]);
+  const commit = (team, playerId) => {
+    if (!armedAction || armed.team !== team) return;
+    onCommitGroup([{ type: armedAction.type, team, playerId, payload: structuredClone(armedAction.payload) }]);
     setArmed(null);
   };
 
@@ -45,63 +55,75 @@ export default function ScoringSurface({
   if (phase.phase === 'ended') {
     return (
       <div className="rounded-2xl bg-slate-800 p-4 text-center text-white shadow-sm">
-        <span className="text-sm font-bold uppercase tracking-wide">Game over</span>
-        <p className="mt-1 text-xs text-slate-300">Input disabled — undo/corrections only (dev inspector below).</p>
+        <span className="text-sm font-bold uppercase tracking-wide">Final</span>
+        <p className="mt-1 text-xs text-slate-300">Input is off. Undo or History can still fix the log.</p>
       </div>
     );
   }
 
   if (phase.phase !== 'live') {
+    const regulationOver = phase.period != null && phase.period >= RULES.periods;
     return (
-      <div className="flex items-center justify-center gap-4 rounded-2xl bg-white p-6 shadow-sm">
+      <div className="flex flex-wrap items-center justify-center gap-4 rounded-2xl bg-white p-6 shadow-sm">
         <button
           type="button"
           onClick={() => onCommitGroup([{ type: 'PERIOD_START', payload: { period: nextPeriod } }])}
-          className="rounded-xl bg-slate-800 px-6 py-3 text-sm font-bold text-white hover:bg-slate-700"
+          className="rounded-xl bg-slate-800 px-6 py-4 text-base font-bold text-white hover:bg-slate-700"
         >
           Start {periodLabel(nextPeriod)}
-          {nextPeriod === WPBA.periods + 1 && ' (jump ball, fresh foul count)'}
-          {nextPeriod >= WPBA.periods + 2 && ' — SUDDEN DEATH'}
+          {nextPeriod > RULES.periods && ` (${RULES.overtime.minutes} min, jump ball)`}
         </button>
+        {regulationOver && (
+          <button
+            type="button"
+            onClick={() => onCommitGroup([{ type: 'GAME_END', payload: { reason: 'final' } }])}
+            className="rounded-xl border-2 border-slate-800 px-6 py-4 text-base font-bold text-slate-800 hover:bg-slate-50"
+          >
+            End game
+          </button>
+        )}
       </div>
     );
   }
 
+  const actionButton = (side, action) => {
+    const on = armed?.team === side && armed?.key === action.key;
+    const tone =
+      action.tone === 'make'
+        ? 'bg-emerald-50 text-emerald-800'
+        : action.tone === 'miss'
+          ? 'bg-slate-100 text-slate-700'
+          : 'border border-slate-200 bg-white text-slate-700';
+    return (
+      <button
+        key={action.key}
+        type="button"
+        onClick={() => setArmed(on ? null : { team: side, key: action.key })}
+        className={`min-h-12 rounded-xl px-1 text-sm font-bold transition ${on ? 'text-white' : tone}`}
+        style={on ? { backgroundColor: rosters[side].color } : undefined}
+      >
+        {action.label}
+      </button>
+    );
+  };
+
   return (
     <div className="flex flex-col gap-3 rounded-2xl bg-white p-4 shadow-sm">
-      {phase.suddenDeath && (
-        <div className="rounded-lg bg-red-600 px-3 py-2 text-center text-xs font-bold uppercase tracking-wide text-white">
-          Sudden death — first score of any kind wins
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {['home', 'away'].map((side) => {
           const team = rosters[side];
+          const armedHere = armed?.team === side;
           return (
-            <div key={side} className="rounded-xl border border-slate-200 p-3" style={{ borderTopColor: team.color, borderTopWidth: 3 }}>
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wide" style={{ color: team.color }}>
+            <div key={side} className="rounded-xl border border-slate-200 p-3" style={{ borderTopColor: team.color, borderTopWidth: 4 }}>
+              <div className="mb-2 flex items-center gap-2">
+                {team.logo && <img src={team.logo} alt="" className="h-6 w-6 object-contain" />}
+                <span className="text-sm font-bold uppercase tracking-wide" style={{ color: team.color }}>
                   {team.name}
                 </span>
-                <div className="flex gap-1">
-                  {SHOT_ACTIONS.map((action, i) => (
-                    <button
-                      key={action.label}
-                      type="button"
-                      onClick={() => setArmed(armed?.team === side && armed?.actionIndex === i ? null : { team: side, actionIndex: i })}
-                      className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                        armed?.team === side && armed?.actionIndex === i
-                          ? 'text-white'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      }`}
-                      style={armed?.team === side && armed?.actionIndex === i ? { backgroundColor: team.color } : undefined}
-                    >
-                      {action.label}
-                    </button>
-                  ))}
-                </div>
               </div>
+              <div className="mb-2 grid grid-cols-6 gap-1.5">{SHOT_ACTIONS.map((a) => actionButton(side, a))}</div>
+              <div className="mb-3 grid grid-cols-6 gap-1.5">{STAT_ACTIONS.map((a) => actionButton(side, a))}</div>
+              <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-emerald-700">● On court ({onCourt[side].length})</p>
               <div className="flex flex-wrap gap-1.5">
                 {onCourt[side].map((id) => {
                   const stats = playerStats[id];
@@ -110,47 +132,60 @@ export default function ScoringSurface({
                       key={id}
                       player={playerById(side, id)}
                       color={team.color}
-                      onClick={() => tapPlayer(side, id)}
-                      disabled={!armed || armed.team !== side}
-                      note={stats?.dq ? 'DQ' : undefined}
+                      onClick={() => commit(side, id)}
+                      disabled={!armedHere}
+                      note={stats?.dq ? 'DQ' : stats?.fouls ? `${stats.fouls}F` : undefined}
                     />
                   );
                 })}
+                {armedHere && armedAction?.allowsTeam && (
+                  <button
+                    type="button"
+                    onClick={() => commit(side, null)}
+                    className="min-h-11 rounded-full border-2 border-dashed border-slate-400 px-3 text-sm font-semibold text-slate-600"
+                  >
+                    Team
+                  </button>
+                )}
               </div>
-              {armed?.team === side && (
-                <p className="mt-2 text-xs font-medium text-slate-500">
-                  {SHOT_ACTIONS[armed.actionIndex].label} armed — tap the player
-                </p>
-              )}
+              {armedHere && <p className="mt-2 text-xs font-medium text-slate-500">{armedAction.label}: tap the player</p>}
+              {(() => {
+                const bench = team.players.filter((p) => !onCourt[side].includes(p.playerId));
+                if (bench.length === 0) return null;
+                return (
+                  <div className="mt-3 border-t border-slate-100 pt-2">
+                    <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">○ Bench ({bench.length})</p>
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-400">
+                      {bench.map((p) => {
+                        const st = playerStats[p.playerId];
+                        return (
+                          <span key={p.playerId} className={st?.dq ? 'line-through' : ''}>
+                            <span className="font-mono font-semibold">#{p.jersey ?? '—'}</span> {p.name}
+                            {st?.fouls ? <span className="ml-1 font-bold">{st.fouls}F</span> : null}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           );
         })}
       </div>
 
       <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
-        <button type="button" onClick={onOpenFoul} className="rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-white hover:bg-amber-600">
+        <button type="button" onClick={onOpenFoul} className="min-h-12 rounded-xl bg-amber-500 px-5 text-sm font-bold text-white hover:bg-amber-600">
           Foul
         </button>
-        <button type="button" onClick={onOpenSub} className="rounded-xl bg-slate-700 px-4 py-2 text-sm font-bold text-white hover:bg-slate-600">
+        <button type="button" onClick={onOpenSub} className="min-h-12 rounded-xl bg-slate-700 px-5 text-sm font-bold text-white hover:bg-slate-600">
           Sub
-        </button>
-        <button type="button" onClick={onOpenTimeout} className="rounded-xl bg-slate-700 px-4 py-2 text-sm font-bold text-white hover:bg-slate-600">
-          Timeout
         </button>
         <span className="mx-1 h-6 w-px bg-slate-200" />
         <button
           type="button"
-          disabled={lastTwoArmed}
-          onClick={() => onCommitGroup([{ type: 'LAST_TWO_START', payload: { period: phase.period } }])}
-          className="rounded-xl bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 disabled:opacity-40"
-          title="Tap when the clock hits 2:00 — arms the last-two-minutes penalty rules"
-        >
-          {lastTwoArmed ? '2:00 armed' : 'Last 2:00'}
-        </button>
-        <button
-          type="button"
           onClick={() => onCommitGroup([{ type: 'POSSESSION_ARROW_FLIP', payload: {} }])}
-          className="rounded-xl bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200"
+          className="min-h-12 rounded-xl bg-slate-100 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-200"
         >
           Arrow ⇄
         </button>
@@ -158,7 +193,7 @@ export default function ScoringSurface({
         <button
           type="button"
           onClick={() => onCommitGroup([{ type: 'PERIOD_END', payload: { period: phase.period } }])}
-          className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50"
+          className="min-h-12 rounded-xl border border-slate-300 px-4 text-sm font-bold text-slate-700 hover:bg-slate-50"
         >
           End {periodLabel(phase.period)}
         </button>

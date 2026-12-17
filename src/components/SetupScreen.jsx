@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import TeamPicker from './TeamPicker.jsx';
 import RosterPanel from './RosterPanel.jsx';
-import { WPBA } from '../rules/wpba.js';
+import { RULES } from '../rules/ncaa.js';
 
 const EMPTY_SIDE = { teamId: null, starterIds: [] };
 
-// Game setup: pick home/away from the 8 WPBA teams, then choose starters.
+// Game setup: pick home/away from NCAA D-I teams, then choose starters.
 // Each half of the screen takes its selected team's color as an accent.
 export default function SetupScreen({ teams, onComplete }) {
   const [sides, setSides] = useState({ home: EMPTY_SIDE, away: EMPTY_SIDE });
@@ -24,15 +24,15 @@ export default function SetupScreen({ teams, onComplete }) {
       const { teamId, starterIds } = prev[side];
       const next = starterIds.includes(playerId)
         ? starterIds.filter((id) => id !== playerId)
-        : starterIds.length < WPBA.playersOnCourt
+        : starterIds.length < RULES.playersOnCourt
           ? [...starterIds, playerId]
           : starterIds;
       return { ...prev, [side]: { teamId, starterIds: next } };
     });
 
   const ready =
-    sides.home.starterIds.length === WPBA.playersOnCourt &&
-    sides.away.starterIds.length === WPBA.playersOnCourt;
+    sides.home.starterIds.length === RULES.playersOnCourt &&
+    sides.away.starterIds.length === RULES.playersOnCourt;
 
   const start = () =>
     onComplete({
@@ -43,13 +43,13 @@ export default function SetupScreen({ teams, onComplete }) {
   return (
     <main className="min-h-screen bg-slate-100">
       <header className="border-b border-slate-200 bg-white px-6 py-4">
-        <h1 className="text-xl font-bold text-slate-800">WPBA Scorebook — Game Setup</h1>
+        <h1 className="text-xl font-bold text-slate-800">WBB Scorebook: game setup</h1>
         <p className="text-sm text-slate-500">
-          Pick both teams, then tap {WPBA.playersOnCourt} starters on each side.
+          Pick both teams, then tap {RULES.playersOnCourt} starters on each side.
         </p>
       </header>
 
-      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 p-6 lg:grid-cols-2">
+      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 p-4 md:grid-cols-2 md:p-6">
         {['home', 'away'].map((side) => {
           const team = teamFor(side);
           const otherSide = side === 'home' ? 'away' : 'home';
@@ -63,7 +63,7 @@ export default function SetupScreen({ teams, onComplete }) {
                 className="mb-3 text-lg font-bold uppercase tracking-wide"
                 style={{ color: team ? team.color : '#475569' }}
               >
-                {side} {team ? `— ${team.name}` : ''}
+                {side}{team ? `: ${team.name}` : ''}
               </h2>
 
               <TeamPicker
@@ -79,7 +79,7 @@ export default function SetupScreen({ teams, onComplete }) {
                     team={team}
                     starterIds={sides[side].starterIds}
                     onToggleStarter={(playerId) => toggleStarter(side, playerId)}
-                    starterLimit={WPBA.playersOnCourt}
+                    starterLimit={RULES.playersOnCourt}
                   />
                 </div>
               )}
@@ -93,7 +93,7 @@ export default function SetupScreen({ teams, onComplete }) {
           <p className="text-sm text-slate-500">
             {ready
               ? 'Both lineups set.'
-              : `Select teams and ${WPBA.playersOnCourt} starters per side to continue.`}
+              : `Select teams and ${RULES.playersOnCourt} starters per side to continue.`}
           </p>
           <button
             type="button"

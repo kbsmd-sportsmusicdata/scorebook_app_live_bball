@@ -1,6 +1,7 @@
 # Netlify build settings — kept in version control so the dashboard can't drift.
-# The app is a fully static Vite build: rosters are baked in at build time and
-# there is no backend (local-first through Phase 5; real-time is Phase 6 only).
+# The app is a fully static Vite build: NCAA D-I rosters are baked in at build
+# time and there is no backend. A service worker (public/sw.js) makes it
+# installable and usable offline.
 
 [build]
   command = "npm run build"
@@ -15,3 +16,10 @@
 #     from = "/*"
 #     to = "/index.html"
 #     status = 200
+
+# The service worker must never be cached by the browser's HTTP cache, or an
+# updated sw.js would be ignored and the app would stay on an old version.
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"

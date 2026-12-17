@@ -6,9 +6,9 @@ This file is read automatically at the start of every Claude Code session in thi
 
 ## What this project is
 
-An event-sourced basketball scorebook for the WPBA (Women's Professional Basketball Association), rebuilt from a v1 single-file React app. Personal practice tool for live scoring on tablet/laptop — no auth, no multi-user, no production backend required for the MVP.
+An event-sourced basketball scorebook for **NCAA Division I women's basketball**, used by Krystal to practice live scoring college games as she watches them and as part of her sports data portfolio. Personal tool for iPad and laptop: no auth, no multi-user, no backend. Installable and usable offline.
 
-**Read `spec/README.md` first, in every new session, before touching any file.** It indexes everything below and states the current build status. Then read in this order: `spec/project-plan.md` §1–4, `spec/test-scenarios.md`, `spec/diagrams/foul-wizard-flowchart.mermaid` + its dry-run trace, `spec/diagrams/*.mermaid`, `spec/csv-validation-report.md`.
+The app was first built for the WPBA (Women's Professional Basketball Association); it was repurposed to NCAA D-I in December 2026. `spec/` is the original WPBA-era spec set: its architecture, event taxonomy, undo and export rules still apply, but **its rule numbers and WPBA scenarios do not**. For rules, `src/rules/ncaa.js` and the official NCAA rules book are the source of truth.
 
 ---
 
@@ -16,89 +16,102 @@ An event-sourced basketball scorebook for the WPBA (Women's Professional Basketb
 
 **Nothing stores computed state. Everything derives from `events[]`.**
 
-A game is `{ meta, rosters, events: [] }`. Score, fouls, bonus status, box score, standings — every one of these is a pure function over the event list, recomputed on read, never cached as its own piece of state. If you find yourself writing `const [bonusActive, setBonusActive] = useState(...)` — stop. That value must come from a reducer reading `events`, not from stored state. This is not a style preference; it's the entire point of the rebuild, and violating it silently reintroduces every bug class v1 had.
+A game is `{ gameId, meta, rosters, events: [] }`. Score, fouls, bonus status, box score, +/- — every one of these is a pure function over the event list, recomputed on read, never cached as its own piece of state. If you find yourself writing `const [bonusActive, setBonusActive] = useState(...)` — stop. That value must come from a reducer reading `events`, not from stored state.
 
-Undo = `events.pop()`. Correction (an official post-hoc change) ≠ undo — corrections append a `CORRECTION {voidsSeq}` event and leave the original visible-but-voided; they never mutate or delete array entries. See `test-scenarios.md` Scenario 15 for the distinction.
+Autosave stores exactly the game document (nothing derived) in `localStorage`, and restoring it is a replay, like a JSON import.
+
+**The game clock is the one exception, and it is not game state.** It is a scorer's aid kept in step with the broadcast (`writers/gameClock.js`, saved per game under its own `localStorage` key). Score and stats never read it. Each event saved while a quarter is live is stamped with the clock reading (`event.clock`, e.g. `"9:37"`) so the play-by-play shows the time.
+
+Undo pops the last undo-group. Correction (an official post-hoc change) ≠ undo — corrections append a `CORRECTION {voidsSeq}` event and leave the original visible-but-voided; they never mutate or delete array entries.
+
+**Undo-groups:** a play and its follow-up stats are one group. A missed shot, the block on it and the rebound after it share one `groupSeq` (`appendToLastGroup`), so one undo removes all of them. Same for a make + assist, a turnover + steal, and a foul + its free throws.
 
 ---
 
 ## Rules discipline — non-negotiable
 
-Every game-rule constant (foul limits, bonus thresholds, timeout counts, OT structure, standings weights) lives in **one file**: `src/rules/wpba.js`, matching the `WPBA` config object in `spec/project-plan.md` §4. No reducer, component, or wizard branch may hardcode a rule number inline. If a number like `5`, `6`, `2`, or `30` appears in a conditional anywhere outside `src/rules/wpba.js`, that's a bug — pull it into config and reference it.
+Every game-rule constant (foul limits, bonus threshold, timeout counts, OT length, free-throw counts) lives in **one file**: `src/rules/ncaa.js`. No reducer, component, or wizard branch may hardcode a rule number inline. If a number like `5`, `2`, or `30` appears in a rule conditional anywhere outside `src/rules/ncaa.js`, that's a bug — pull it into config and reference it.
 
-**Why this matters more than it sounds like it should:** v1 hardcoded disqualification at 5 fouls. WPBA disqualifies at 6. Any agent that copies v1 patterns, or leans on general basketball training data (NBA and NCAA both differ from WPBA in ways that matter here), will confidently reintroduce wrong numbers. The config file is the single point where a wrong assumption gets caught instead of silently shipped.
+Every number in `ncaa.js` cites its rule in the **2025-26 and 2026-27 NCAA Women's Basketball Rules Book** (online version updated Nov. 5, 2026) or the 2026-27 NCAA women's table crew reference sheet; both URLs are at the top of the file. Do not lean on general basketball knowledge: NCAA women's, NCAA men's, WNBA and WPBA all differ (quarters vs halves, bonus at 5 vs 7/10, DQ at 5 vs 6, timeouts per game vs per half).
 
 ---
 
 ## Testing discipline — the process rule
 
-`spec/test-scenarios.md` contains 16 scenarios with exact event sequences and expected reducer outputs, written **before any implementation code existed**. They are the acceptance criteria for every reducer.
+`tests/ncaa-scenarios.test.js` holds the NCAA scenarios, each naming the rule it checks. They are the acceptance criteria for the reducers and the foul wizard.
 
 > **If a test expectation seems wrong to you, STOP and flag it — do not silently change the test to match your implementation.**
 
-These scenarios encode a licensed official rulebook (`WPBA_Rules_2026_FINAL.pdf`), resolved by a human against the source document. Your job is to satisfy them, not to talk yourself out of them. If you believe a scenario is actually wrong, say so explicitly and wait for confirmation before touching the test file.
-
-Convert scenarios to Vitest fixtures under `tests/` as Phase 2 begins (event arrays are already fully written in the spec — this is a port, not new design work). Run the full suite after every phase, not just the phase's own new tests — reducers make regressions silent, and replay tests are the safety net.
+Run the full suite after every change (`npm test`), and `npm run build` before pushing. `tests/render-smoke.test.jsx` renders every screen and dialog with the real baked rosters, so a component crash shows up in the suite.
 
 ---
 
-## Known traps (condensed — full detail and test cases in `spec/test-scenarios.md`)
+## Known traps (NCAA D-I women's)
 
-| # | Trap | Scenario |
+| # | Trap | Rule |
 |---|---|---|
-| 1 | DQ at **6** fouls, not 5 (v1 bug) or 5 (NCAA habit) | S5 |
-| 2 | Bonus triggers on 5th team foul **OR** 2nd team foul after `LAST_TWO_START` — in every quarter | S1, S2 |
-| 3 | Offensive fouls: personal foul only, never a team foul, never FTs | S6 |
-| 4 | OT is NOT a Q4 extension — fresh foul count, penalty on the **2nd** OT team foul, jump-ball start | S9 |
-| 5 | Double OT is sudden death — first score of any kind ends the game | S10 |
-| 6 | And-one = exactly 1 FT, never 2, never stacked with bonus | S4 |
-| 7 | Technical = 1 FT by any player in the game, resume at POI side-out (except excessive-timeout tech, which also flips possession) | S7 |
-| 8 | Re-entry-under-penalty: a returning DQ'd player's re-entry is itself a technical, and *every* subsequent foul she commits compounds a technical on top of the base foul — apply as a wrapper around the wizard's output, not a branch inside it | S16 |
-| 9 | Delayed-assessment fouls (flops, techs "at the next neutral opportunity") can be whistled after an intervening sub — shooter eligibility must be evaluated as of the violation's actual moment, not "who's on court now" | dry-run trace, finding 1 |
-| 10 | The excessive-timeout technical's entry point is the `TIMEOUT` flow (which already knows the count is zero), never the general `FOUL` wizard | dry-run trace, finding 2 |
+| 1 | Four 10-minute **quarters**, not halves; OT is 5 minutes; no sudden death, play OTs until not tied | 5-6.1, 5-9 |
+| 2 | Bonus = 2 FTs starting with a team's **5th** foul of each quarter; no 1-and-1, no double bonus | 8-2.1 |
+| 3 | OT is an extension of Q4: Q4 team fouls **carry into** overtime | 5-9.4 |
+| 4 | DQ at **5** fouls; personal, FF1 and all technicals count toward the five; FF2 does not (it ejects) | 4-12.1, App. III |
+| 5 | Offensive fouls: personal + team foul + turnover, but **never** free throws, even in the bonus | 8-2.1 |
+| 6 | And-one = 1 FT; missed 2 = 2; missed 3 = 3 | 10-10 |
+| 7 | Technical = 2 FTs by any player in the game, then ball at the division line | App. III |
+| 8 | Ejection: FF2, two FF1s, two technicals, or one technical + one FF1 | 4-13.2 |
+| 9 | Timeouts are per **game**: media games 3×30s + 1 full, non-media 3×30s + 2 full; each OT adds one 30s; media timeout at/under 5:00 each quarter, charged to neither team | 5-14.9, 5-14.10 |
+| 10 | Excessive timeout = team technical (2 FTs); its only entry point is the `TIMEOUT` flow, never the foul wizard | 5-17 |
 
 ---
 
-## Open items — do not silently resolve these; they need Krystal's input or league confirmation
+## Open items — do not silently resolve these; they need Krystal's input
 
-- `[LEAGUE CLARIFICATION]` Do technicals count toward team fouls and/or a player's 6-foul limit? Config currently defaults both to `false`. (S7)
-- `[LEAGUE CLARIFICATION]` Does OT scoring affect the Q4 quarter-point award? Config currently assumes OT affects only the 3-point game-win award. (S12)
-- `[LEAGUE CLARIFICATION]` (candidate, not yet in test-scenarios.md) Do FF1/FF2 flagrant fouls count toward the 6-foul disqualification total in addition to their own 2-FF1/1-FF2 ejection ladder?
-- Two players in the roster CSV (Rokia Doumbia, Tamia Ugass — Oakland Swish) are missing jersey numbers. Recommended fix: parser falls back to a slugified `full_name` as the ID key when jersey is blank. See `spec/csv-validation-report.md`.
-
-If you hit one of these mid-implementation, implement against the stated default, add a `// [LEAGUE CLARIFICATION]` comment at the exact line, and move on — don't block on it.
+- Timeout format defaults to **media** (`RULES.timeouts.format`). Non-media games would need a toggle at setup.
+- Media timeout length: the rules book leaves it to the host/TV agreement. Countdown default is 2:00 (`RULES.timeouts.length.media`), with +30s and an early end in the timeout window.
+- The Media TO button is available once per quarter (Q1 to Q4) and is charged to neither team. The rules let a team timeout at or under 5:00 become the media timeout; the app doesn't convert one automatically.
+- Indirect (bench/assistant) coach technicals and administrative technicals are not modeled separately; a head-coach technical counts toward team fouls.
+- Rosters are the 2026-27 ESPN pull (`docs/rosters/wbb_espn_rosters_2027.parquet`). ESPN gives no coaching staff, so each team has a single "Head coach" slot for coach technicals.
+- All 363 D-I programs are baked in, with Krystal's ~50 teams (AP Top 25 week of Dec 14 + her watchlist) shown first. She planned to start with just her ~50 and add the remaining Power 4 teams later; trim the D-I list if she prefers the smaller set.
 
 ---
 
 ## Tech stack
 
-React (Vite), Tailwind, papaparse (roster CSV), Vitest (tests). Real-time layer (Firestore or Supabase) is Phase 6 only — everything before that is local-first and must work with zero network dependency.
+React 19 (Vite 6), Tailwind 4, Vitest 3. Static Netlify build. Service worker (`public/sw.js`) + web manifest for install and offline. No runtime network dependency once the app has been opened once.
 
 ## Folder structure
 
 ```
 src/
-├── rules/        wpba.js — the ONE source of rule constants
-├── reducers/      pure functions over events[]
+├── rules/        ncaa.js — the ONE source of rule constants
+├── reducers/     pure functions over events[]
 ├── components/
-└── writers/       appendEvent() and anything that writes to the log (taps, keyboard shortcuts, future automated feeds)
-spec/              read-only reference — the pre-implementation spec set
-tests/             Vitest fixtures ported from spec/test-scenarios.md
+├── data/         ncaaD1Rosters.json (generated) + ncaaTeams.js (loader, color fix, sorting)
+└── writers/      appendEvent(), foul wizard logic, follow-up stat prompts, autosave, export
+docs/rosters/     source data: ESPN parquet, D-I program list, featured teams list
+scripts/          build_ncaa_rosters.py (regenerates the roster JSON), make_icons.py
+public/           manifest, service worker, icons
+spec/             WPBA-era spec set (architecture still applies; rule numbers do not)
+tests/            Vitest
 ```
 
-## Phase sequence (full detail in `spec/project-plan.md` §6)
+**Rosters:** edit `docs/rosters/featured_teams_2026-27.csv` (her teams) or `docs/rosters/ncaa_d1_wbb_teams_2026-27.csv` (the D-I list), then run `python3 scripts/build_ncaa_rosters.py` (needs pandas + pyarrow) and commit the regenerated `src/data/ncaaD1Rosters.json`. Players carry `playerId`, `name`, `jersey`, `position`, `cls` (school class) and `height`.
 
-- [x] **Phase 0** — Scaffold + roster CSV ingestion (apply the jersey-number parser fallback here) — *the `team_color` column was missing from the CSV as first committed; official 2026 colors (from Krystal, 2026-07-07) are now in the CSV, with `src/data/teamColors.js` as a same-valued fallback*
-- [x] **Phase 1** — Event log core (`appendEvent`, taxonomy, `scoreReducer`, `logReducer`, dev event inspector)
-- [x] **Phase 2** — `src/rules/wpba.js` + foul/bonus reducers, verified against all 16 test scenarios first — *scenario slices owed by later phases: S8 (P3 wizard), S10 (P3 game end), S11 (P5 timeouts), S12 (P5 quarter points), S13 (P4 undo), S14 (P5 round-trip); S16 inconsistency RESOLVED (Krystal, 2026-07-07): re-entry/compound technicals award their penalty but do NOT feed the 2-tech ejection ladder — only conduct technicals do; tracked as `reentryTechnicals` in `playerStatsReducer`*
-- [x] **Phase 3** — Input UI: foul wizard (per `foul-wizard-flowchart.mermaid`, with the two dry-run fixes applied), substitution UI — *action-first tap surface (Reference Checkpoint #3); `timeoutsReducer` landed early (the excessive-timeout entry point needs it); S8/S10/S11 slices covered; special-foul counting conventions in config are flagged for confirmation*
-- [x] **Phase 4** — Undo/redo + `CORRECTION` events — *pop-based, group-aware; first Undo tap fires immediately, subsequent uninterrupted Undos prompt for confirmation (Krystal's flow); History modal offers per-event tap-to-here undo and inline CORRECTION with reason; redo stack lives alongside the game (session-only, out of JSON export)*
-- [x] **Phase 5** — Derived views: running score, timeouts, quarter-points standings, box score, JSON export — *`runningScoreReducer`, `quarterPointsReducer`, `boxScoreReducer` + panels/modals; `exportGame` whitelist-strips derived fields; import replaces the game (undo history is session-only alongside the game); S11 timeouts panel + S12 (7-point standings, invariant Σ=7) + S14 (round-trip: every panel identical) fixtures all covered*
+## Phase sequence
+
+- [x] **Phases 0–5 (WPBA)** — scaffold, event log core, rules + foul reducers, input UI, undo/redo + corrections, derived views + JSON export
+- [x] **NCAA conversion (Dec 2026)**
+  - [x] 1. NCAA rules file (`src/rules/ncaa.js`), reducers and foul wizard rewritten against the rules book
+  - [x] 2. WPBA-only flows removed: quarter-point standings, last-2:00 trigger, sudden death, special 1-FT fouls (take foul, flop, defensive 3 seconds, away-from-play), re-entry under penalty
+  - [x] 3. D-I rosters (363 teams, ESPN colors and logos), team search, her teams first; jersey, position and class per player
+  - [x] 4. GameChanger-style follow-up prompts: assist after a make, block then rebound after a miss, rebound after a missed live-ball last FT, steal after a turnover; one tap skips; one undo removes the whole play
+  - [x] 5. Box score: OREB, DREB, REB, AST, TOV, STL, BLK, +/-, FG/3P/FT %; whole-number percentages show no decimal
+  - [x] 6. Autosave after every tap + installable offline app
+  - [x] 7. Carried over from the original WPBA scorebook (amazing-douhua-92961f.netlify.app): game clock with tap-to-set, scoreboard with quarter and splits, one timeout button per type per team + Media TO, timeout auto-stops the clock with a countdown and a restart prompt at 0, typed commands (`writers/commands.js`, `/` to focus, space = clock, Ctrl/Cmd+Z = undo), voice entry (`writers/voice.js`, browser speech recognition), on-court ● / bench ○ markers, FT ✓ / FT ✗ quick buttons. Turnovers are **TOV** everywhere; **TO** means timeout.
 - [ ] **Phase 6** — Real-time second screen (stretch)
-- [ ] **Phase 7** — Polish (keyboard shortcuts, sounds, dark mode)
+- [ ] **Phase 7** — Polish (non-media timeout toggle, dark mode, play-by-play view, possession arrow on the scoreboard)
 
-**Update the checkboxes above as phases complete.** This is the fastest way for a new session to know where the project actually stands without Krystal re-explaining it.
+**Update the checkboxes above as work completes.** This is the fastest way for a new session to know where the project actually stands without Krystal re-explaining it.
 
 ## When unsure
 
-Stop and ask, rather than guessing and shipping. This project has already caught several "confidently wrong" mistakes during the spec phase (v1's foul-count bug, an OT-carryover assumption that would've been backwards, a foul-wizard entry point that pointed at the wrong flow) — all *before* any code existed, because verification happened before implementation. Keep that ordering: verify against `spec/`, then write code, not the reverse.
+Stop and ask, rather than guessing and shipping. Verify against the NCAA rules book, then write code, not the reverse.

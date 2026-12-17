@@ -26,6 +26,8 @@ export function popLastGroup(events) {
     team: e.team,
     playerId: e.playerId,
     payload: e.payload,
+    // Keep the game-clock reading so a redo restores it.
+    ...(e.clock != null ? { clock: e.clock } : {}),
   }));
   return [events.slice(0, start), removed];
 }

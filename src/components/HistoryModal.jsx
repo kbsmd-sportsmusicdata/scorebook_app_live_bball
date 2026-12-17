@@ -53,7 +53,10 @@ export default function HistoryModal({ game, onUndoToSeq, onCorrect, onClose }) 
               >
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-xs text-slate-400">#{entry.seq}</span>
-                  <span className="font-mono text-xs text-slate-400">{periodLabel(entry.period)}</span>
+                  <span className="font-mono text-xs text-slate-400">
+                    {periodLabel(entry.period)}
+                    {entry.clock ? ` ${entry.clock}` : ''}
+                  </span>
                   {entry.team && (
                     <span
                       className="inline-block h-2 w-2 rounded-full"

@@ -49,7 +49,7 @@ describe('appendEvent', () => {
   });
 
   it('rejects unknown event types', () => {
-    expect(() => appendEvent(emptyGame(), { type: 'REBOUND' })).toThrow(/Unknown event type/);
+    expect(() => appendEvent(emptyGame(), { type: 'DUNK_CONTEST' })).toThrow(/Unknown event type/);
   });
 
   it('rejects events before the opening PERIOD_START', () => {

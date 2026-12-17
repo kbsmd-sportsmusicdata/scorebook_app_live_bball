@@ -23,7 +23,7 @@ export function _setClock(fn) {
   now = fn ?? (() => Date.now());
 }
 
-export function appendEvent(game, { type, team = null, playerId = null, period, payload = {}, groupSeq = null }) {
+export function appendEvent(game, { type, team = null, playerId = null, period, payload = {}, groupSeq = null, clock = null }) {
   if (!isKnownEventType(type)) {
     throw new Error(`Unknown event type: ${type}`);
   }
@@ -50,6 +50,8 @@ export function appendEvent(game, { type, team = null, playerId = null, period, 
     payload,
   };
   if (groupSeq != null) event.groupSeq = groupSeq;
+  // Game-clock reading when the event was saved ("9:37"), if the clock was in use.
+  if (clock != null) event.clock = clock;
 
   return { ...game, events: [...events, event] };
 }
@@ -62,6 +64,21 @@ export function appendEvents(game, inputs) {
   let next = game;
   for (const input of inputs) {
     next = appendEvent(next, { ...input, groupSeq: firstSeq });
+  }
+  return next;
+}
+
+// Follow-up stats (assist, block, rebound, steal) answer a prompt about the
+// play just saved. They join that play's undo-group, so one undo removes the
+// whole play. With an empty log this falls back to a fresh group.
+export function appendToLastGroup(game, inputs) {
+  const events = game.events;
+  if (events.length === 0) return appendEvents(game, inputs);
+  const last = events[events.length - 1];
+  const groupSeq = last.groupSeq ?? last.seq;
+  let next = game;
+  for (const input of inputs) {
+    next = appendEvent(next, { ...input, groupSeq });
   }
   return next;
 }

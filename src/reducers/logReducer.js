@@ -1,4 +1,3 @@
-import { WPBA } from '../rules/wpba.js';
 import { periodLabel } from './periodLabel.js';
 import { voidedSeqs } from './voids.js';
 
@@ -21,6 +20,14 @@ function playerLookup(rosters) {
   }
   return byId;
 }
+
+const FOUL_LABELS = {
+  personal: 'Personal foul',
+  offensive: 'Offensive foul',
+  technical: 'Technical foul',
+  flagrant1: 'Flagrant 1 foul',
+  flagrant2: 'Flagrant 2 foul',
+};
 
 function describe(event, { players, teamNames }) {
   const { type, team } = event;
@@ -50,34 +57,36 @@ function describe(event, { players, teamNames }) {
     }
     case 'FOUL': {
       const shooting = payload.shooting ? ', shooting' : '';
-      const kind = payload.specialKind ? ` (${payload.specialKind})` : '';
-      const source =
-        payload.source === 'excessiveTimeout'
-          ? ' (excessive timeout)'
-          : payload.source === 'reentryPenalty'
-            ? ' (re-entry penalty, compounds the base foul)'
-            : '';
-      return `${payload.foulType} foul${kind}${shooting}${source} on ${who}`;
+      const label = FOUL_LABELS[payload.foulType] ?? payload.foulType;
+      if (payload.source === 'excessiveTimeout') return `Team technical (excessive timeout) on ${teamName}`;
+      const coach = payload.coach ? ' (head coach)' : '';
+      return `${label}${shooting}${coach} on ${who}`;
     }
+    case 'REBOUND': {
+      const kind = payload.offensive ? 'Offensive' : 'Defensive';
+      return event.playerId ? `${kind} rebound by ${who}` : `${kind} team rebound — ${teamName}`;
+    }
+    case 'ASSIST':
+      return `Assist by ${who}`;
+    case 'TURNOVER':
+      return event.playerId ? `Turnover by ${who}` : `Team turnover — ${teamName}`;
+    case 'STEAL':
+      return `Steal by ${who}`;
+    case 'BLOCK':
+      return `Block by ${who}`;
     case 'PERIOD_START':
       return `Start of ${periodLabel(event.period)}`;
     case 'PERIOD_END':
       return `End of ${periodLabel(event.period)}`;
-    case 'LAST_TWO_START':
-      return `Last two minutes of ${periodLabel(event.period)} — penalty rules armed`;
     case 'GAME_END':
       return 'Game over';
     case 'TIMEOUT':
-      if (payload.toType === 'mandatory') {
-        return `League mandatory timeout (${WPBA.timeouts.leagueMandatory.seconds}s)`;
-      }
-      if (payload.toType === 'excessive') {
-        return `Excessive timeout — ${teamName}`;
-      }
+      if (payload.toType === 'media') return 'Media timeout';
+      if (payload.toType === 'excessive') return `Excessive timeout — ${teamName}`;
+      if (payload.toType === 'full') return `Full timeout — ${teamName}`;
       return `30-second timeout — ${teamName}`;
     case 'SUB_IN':
-      if (payload.ruleException) return `${who} RE-ENTERS UNDER PENALTY (technical charged)`;
-      if (payload.mustRemain) return `${who} checks in (FT substitute — must remain in game)`;
+      if (payload.ftSubstitute) return `${who} checks in (substitute for a free-throw shooter)`;
       return `${who} checks in`;
     case 'SUB_OUT':
       return `${who} checks out`;
@@ -107,6 +116,7 @@ export function logReducer(events, rosters) {
     seq: event.seq,
     ts: event.ts,
     period: event.period,
+    clock: event.clock ?? null,
     team: event.team,
     type: event.type,
     text: describe(event, context),

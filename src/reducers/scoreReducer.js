@@ -1,4 +1,4 @@
-import { WPBA } from '../rules/wpba.js';
+import { RULES } from '../rules/ncaa.js';
 import { activeEvents } from './voids.js';
 
 // Pure function over events[]: home/away totals + per-period splits.
@@ -11,7 +11,7 @@ import { activeEvents } from './voids.js';
 
 function pointsFor(event) {
   if (event.type === 'SHOT_MADE') return event.payload.points;
-  if (event.type === 'FT_MADE') return WPBA.freeThrowPoints;
+  if (event.type === 'FT_MADE') return RULES.freeThrowPoints;
   return 0;
 }
 

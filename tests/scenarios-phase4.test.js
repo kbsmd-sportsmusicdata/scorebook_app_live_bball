@@ -202,7 +202,7 @@ describe('describeLastGroup / groupsFromAndIncluding', () => {
   it('describeLastGroup returns log strings for the group that would be undone', () => {
     const lines = describeLastGroup(g.events, rosters);
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toMatch(/personal foul/);
+    expect(lines[0]).toMatch(/personal foul/i);
     expect(lines[1]).toMatch(/free throw 1 of 2/);
   });
 
