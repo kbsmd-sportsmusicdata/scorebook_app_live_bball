@@ -96,11 +96,25 @@ export const RULES = {
     nonMedia: { thirty: 3, full: 2 },
     perGameNotPerHalf: true, // the allotment is "per regulation game" — unused timeouts carry through
     overtimeExtraThirty: 1, // one more 30-second timeout each OT, plus any unused (Rule 5-14.9.b / 10.e)
+    // How long each timeout lasts, for the on-screen countdown (seconds).
+    length: {
+      thirty: 30, // "30 seconds for a 30-second timeout" (Rule 5-14.5.b)
+      full: 60, // "60 seconds for a full timeout" (Rule 5-14.5.a)
+      excessive: 30, // media-format games: 30 seconds (Rule 5-17.2); non-media: a full timeout's length
+      // Not set by rule: the host/media agreement decides (Table crew: Media
+      // Timeout 2). 2:00 is a working default; the countdown can end early.
+      media: 120,
+    },
+    warningHornSeconds: 15, // warning horn 15 seconds before any timeout ends (Rule 5-14.6)
     mediaTimeout: {
       perQuarter: 1, // one scheduled media timeout at or below 5:00 each quarter (Table crew; Rule 5-14.10.b)
       markMinutes: 5,
       chargedTo: 'neither team',
     },
+  },
+
+  clock: {
+    tenthsUnderSeconds: 60, // the game clock shows tenths of a second in the last minute (Rule 1-18.2)
   },
 
   overtime: {

@@ -12,11 +12,11 @@ import { Modal, PlayerChip } from './ui.jsx';
 
 const LABEL = { thirty: '30-second', full: 'Full' };
 
-export default function TimeoutDialog({ game, onCommitGroup, onClose }) {
+export default function TimeoutDialog({ game, excessiveFor = null, onCommitGroup, onClose }) {
   const { rosters } = game;
   const timeouts = timeoutsReducer(game.events);
   const onCourt = onCourtReducer(game.events, rosters);
-  const [excessiveTeam, setExcessiveTeam] = useState(null);
+  const [excessiveTeam, setExcessiveTeam] = useState(excessiveFor);
   const [shooterId, setShooterId] = useState(null);
   const [ftResults, setFtResults] = useState([]);
 

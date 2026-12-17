@@ -14,12 +14,13 @@ import { Modal, ChoiceButton, PlayerChip } from './ui.jsx';
 
 const other = (team) => (team === 'home' ? 'away' : 'home');
 
-export default function FoulWizardModal({ game, onCommitGroup, onClose }) {
+export default function FoulWizardModal({ game, preset = null, onCommitGroup, onClose }) {
   const { rosters } = game;
   const onCourt = onCourtReducer(game.events, rosters);
   const stats = playerStatsReducer(game.events);
 
-  const [answers, setAnswers] = useState({ team: null, playerId: null, foulType: null });
+  // preset: a typed "a10 f" already named the player, so the wizard starts at the foul type.
+  const [answers, setAnswers] = useState({ team: preset?.team ?? null, playerId: preset?.playerId ?? null, foulType: null });
   const [resolution, setResolution] = useState(null);
   const [shooterId, setShooterId] = useState(null);
   const [preFtSub, setPreFtSub] = useState(null);

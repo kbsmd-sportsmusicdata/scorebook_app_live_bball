@@ -8,13 +8,21 @@ import { PlayerChip } from './ui.jsx';
 // turnover, the follow-up prompt (assist, block, rebound, steal) appears
 // above this surface; see writers/statPrompts.js.
 //
-// Fouls, subs, and timeouts open their own flows (wizard/dialogs).
+// Fouls and subs open their own flows (wizard/dialogs). Timeouts live on the
+// scoreboard (one button per type per team, plus Media TO).
+//
+// Each team shows who is on the court (● tap targets) and who is on the bench
+// (○ dimmed). Turnovers are TOV; "TO" is kept for timeouts.
 
 const SHOT_ACTIONS = [
   { key: '2m', label: '2 ✓', type: 'SHOT_MADE', payload: { points: 2 }, tone: 'make' },
   { key: '2x', label: '2 ✗', type: 'SHOT_MISSED', payload: { shotValue: 2 }, tone: 'miss' },
   { key: '3m', label: '3 ✓', type: 'SHOT_MADE', payload: { points: 3 }, tone: 'make' },
   { key: '3x', label: '3 ✗', type: 'SHOT_MISSED', payload: { shotValue: 3 }, tone: 'miss' },
+  // Quick free throws for when the foul itself isn't being logged (a missed
+  // FT asks who got the rebound). The foul wizard still records FTs on its own.
+  { key: 'ftm', label: 'FT ✓', type: 'FT_MADE', payload: {}, tone: 'make' },
+  { key: 'ftx', label: 'FT ✗', type: 'FT_MISSED', payload: {}, tone: 'miss' },
 ];
 
 // Stat buttons for plays that happen outside a shot (a loose-ball rebound,
@@ -23,14 +31,14 @@ const STAT_ACTIONS = [
   { key: 'oreb', label: 'OREB', type: 'REBOUND', payload: { offensive: true }, allowsTeam: true },
   { key: 'dreb', label: 'DREB', type: 'REBOUND', payload: { offensive: false }, allowsTeam: true },
   { key: 'ast', label: 'AST', type: 'ASSIST', payload: {} },
-  { key: 'to', label: 'TO', type: 'TURNOVER', payload: {}, allowsTeam: true },
+  { key: 'tov', label: 'TOV', type: 'TURNOVER', payload: {}, allowsTeam: true },
   { key: 'stl', label: 'STL', type: 'STEAL', payload: {} },
   { key: 'blk', label: 'BLK', type: 'BLOCK', payload: {} },
 ];
 
 const ALL_ACTIONS = [...SHOT_ACTIONS, ...STAT_ACTIONS];
 
-export default function ScoringSurface({ game, phase, onCourt, playerStats, onCommitGroup, onOpenFoul, onOpenSub, onOpenTimeout }) {
+export default function ScoringSurface({ game, phase, onCourt, playerStats, onCommitGroup, onOpenFoul, onOpenSub }) {
   const [armed, setArmed] = useState(null); // { team, key }
   const { rosters } = game;
   const playerById = (side, id) => rosters[side].players.find((p) => p.playerId === id) ?? { playerId: id, name: id, jersey: null };
@@ -113,8 +121,9 @@ export default function ScoringSurface({ game, phase, onCourt, playerStats, onCo
                   {team.name}
                 </span>
               </div>
-              <div className="mb-2 grid grid-cols-4 gap-1.5">{SHOT_ACTIONS.map((a) => actionButton(side, a))}</div>
+              <div className="mb-2 grid grid-cols-6 gap-1.5">{SHOT_ACTIONS.map((a) => actionButton(side, a))}</div>
               <div className="mb-3 grid grid-cols-6 gap-1.5">{STAT_ACTIONS.map((a) => actionButton(side, a))}</div>
+              <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-emerald-700">● On court ({onCourt[side].length})</p>
               <div className="flex flex-wrap gap-1.5">
                 {onCourt[side].map((id) => {
                   const stats = playerStats[id];
@@ -140,6 +149,26 @@ export default function ScoringSurface({ game, phase, onCourt, playerStats, onCo
                 )}
               </div>
               {armedHere && <p className="mt-2 text-xs font-medium text-slate-500">{armedAction.label}: tap the player</p>}
+              {(() => {
+                const bench = team.players.filter((p) => !onCourt[side].includes(p.playerId));
+                if (bench.length === 0) return null;
+                return (
+                  <div className="mt-3 border-t border-slate-100 pt-2">
+                    <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">○ Bench ({bench.length})</p>
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-400">
+                      {bench.map((p) => {
+                        const st = playerStats[p.playerId];
+                        return (
+                          <span key={p.playerId} className={st?.dq ? 'line-through' : ''}>
+                            <span className="font-mono font-semibold">#{p.jersey ?? '—'}</span> {p.name}
+                            {st?.fouls ? <span className="ml-1 font-bold">{st.fouls}F</span> : null}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           );
         })}
@@ -151,9 +180,6 @@ export default function ScoringSurface({ game, phase, onCourt, playerStats, onCo
         </button>
         <button type="button" onClick={onOpenSub} className="min-h-12 rounded-xl bg-slate-700 px-5 text-sm font-bold text-white hover:bg-slate-600">
           Sub
-        </button>
-        <button type="button" onClick={onOpenTimeout} className="min-h-12 rounded-xl bg-slate-700 px-5 text-sm font-bold text-white hover:bg-slate-600">
-          Timeout
         </button>
         <span className="mx-1 h-6 w-px bg-slate-200" />
         <button

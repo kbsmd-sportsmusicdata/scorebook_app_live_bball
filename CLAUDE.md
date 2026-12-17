@@ -20,6 +20,8 @@ A game is `{ gameId, meta, rosters, events: [] }`. Score, fouls, bonus status, b
 
 Autosave stores exactly the game document (nothing derived) in `localStorage`, and restoring it is a replay, like a JSON import.
 
+**The game clock is the one exception, and it is not game state.** It is a scorer's aid kept in step with the broadcast (`writers/gameClock.js`, saved per game under its own `localStorage` key). Score and stats never read it. Each event saved while a quarter is live is stamped with the clock reading (`event.clock`, e.g. `"9:37"`) so the play-by-play shows the time.
+
 Undo pops the last undo-group. Correction (an official post-hoc change) ≠ undo — corrections append a `CORRECTION {voidsSeq}` event and leave the original visible-but-voided; they never mutate or delete array entries.
 
 **Undo-groups:** a play and its follow-up stats are one group. A missed shot, the block on it and the rebound after it share one `groupSeq` (`appendToLastGroup`), so one undo removes all of them. Same for a make + assist, a turnover + steal, and a foul + its free throws.
@@ -64,6 +66,8 @@ Run the full suite after every change (`npm test`), and `npm run build` before p
 ## Open items — do not silently resolve these; they need Krystal's input
 
 - Timeout format defaults to **media** (`RULES.timeouts.format`). Non-media games would need a toggle at setup.
+- Media timeout length: the rules book leaves it to the host/TV agreement. Countdown default is 2:00 (`RULES.timeouts.length.media`), with +30s and an early end in the timeout window.
+- The Media TO button is available once per quarter (Q1 to Q4) and is charged to neither team. The rules let a team timeout at or under 5:00 become the media timeout; the app doesn't convert one automatically.
 - Indirect (bench/assistant) coach technicals and administrative technicals are not modeled separately; a head-coach technical counts toward team fouls.
 - Rosters are the 2026-27 ESPN pull (`docs/rosters/wbb_espn_rosters_2027.parquet`). ESPN gives no coaching staff, so each team has a single "Head coach" slot for coach technicals.
 - All 363 D-I programs are baked in, with Krystal's ~50 teams (AP Top 25 week of Dec 14 + her watchlist) shown first. She planned to start with just her ~50 and add the remaining Power 4 teams later; trim the D-I list if she prefers the smaller set.
@@ -100,10 +104,11 @@ tests/            Vitest
   - [x] 2. WPBA-only flows removed: quarter-point standings, last-2:00 trigger, sudden death, special 1-FT fouls (take foul, flop, defensive 3 seconds, away-from-play), re-entry under penalty
   - [x] 3. D-I rosters (363 teams, ESPN colors and logos), team search, her teams first; jersey, position and class per player
   - [x] 4. GameChanger-style follow-up prompts: assist after a make, block then rebound after a miss, rebound after a missed live-ball last FT, steal after a turnover; one tap skips; one undo removes the whole play
-  - [x] 5. Box score: OREB, DREB, REB, AST, TO, STL, BLK, +/-, FG/3P/FT %; whole-number percentages show no decimal
+  - [x] 5. Box score: OREB, DREB, REB, AST, TOV, STL, BLK, +/-, FG/3P/FT %; whole-number percentages show no decimal
   - [x] 6. Autosave after every tap + installable offline app
+  - [x] 7. Carried over from the original WPBA scorebook (amazing-douhua-92961f.netlify.app): game clock with tap-to-set, scoreboard with quarter and splits, one timeout button per type per team + Media TO, timeout auto-stops the clock with a countdown and a restart prompt at 0, typed commands (`writers/commands.js`, `/` to focus, space = clock, Ctrl/Cmd+Z = undo), voice entry (`writers/voice.js`, browser speech recognition), on-court ● / bench ○ markers, FT ✓ / FT ✗ quick buttons. Turnovers are **TOV** everywhere; **TO** means timeout.
 - [ ] **Phase 6** — Real-time second screen (stretch)
-- [ ] **Phase 7** — Polish (keyboard shortcuts, game clock, non-media timeout toggle, dark mode)
+- [ ] **Phase 7** — Polish (non-media timeout toggle, dark mode, play-by-play view, possession arrow on the scoreboard)
 
 **Update the checkboxes above as work completes.** This is the fastest way for a new session to know where the project actually stands without Krystal re-explaining it.
 

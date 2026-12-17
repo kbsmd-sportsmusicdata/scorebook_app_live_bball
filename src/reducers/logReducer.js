@@ -116,6 +116,7 @@ export function logReducer(events, rosters) {
     seq: event.seq,
     ts: event.ts,
     period: event.period,
+    clock: event.clock ?? null,
     team: event.team,
     type: event.type,
     text: describe(event, context),

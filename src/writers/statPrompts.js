@@ -43,7 +43,10 @@ export function promptAfter(inputs) {
   if (last.type === 'FT_MISSED') {
     const { n, of } = last.payload?.attemptOf ?? {};
     const isLast = n == null || of == null || n === of;
-    if (isLast && LIVE_BALL_FT_CONTEXTS.has(last.payload?.context)) {
+    // A quick free throw (tapped on the surface, no foul attached) has no
+    // context: offer the rebound, one tap skips it.
+    const context = last.payload?.context;
+    if (isLast && (context == null || LIVE_BALL_FT_CONTEXTS.has(context))) {
       return { kind: 'rebound', shotTeam: last.team };
     }
   }

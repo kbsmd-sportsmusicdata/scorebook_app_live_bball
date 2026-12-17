@@ -59,6 +59,11 @@ describe('screens render', () => {
     );
     expect(html).toContain('OREB');
     expect(html).toContain('Saved');
+    // carried over from the original scorebook
+    for (const text of ['TOV', 'FT ✓', 'FT ✗', 'On court', 'Bench', '30s TO', 'Full TO', 'Media TO', '10:00', 'Start', 'press / to type']) {
+      expect(html).toContain(text);
+    }
+    expect(html).not.toMatch(/>TO</);
   });
   it('dialogs', () => {
     expect(renderToString(<FoulWizardModal game={game} onCommitGroup={noop} onClose={noop} />)).toContain('who committed it');
@@ -67,6 +72,9 @@ describe('screens render', () => {
     const box = renderToString(<BoxScoreModal game={game} onClose={noop} />);
     expect(box).toContain('DREB');
     expect(box).toContain('+/-');
+    expect(box).toContain('TOV');
+    expect(box).toContain('On the court');
+    expect(renderToString(<TimeoutDialog game={game} excessiveFor="home" onCommitGroup={noop} onClose={noop} />)).toContain('Excessive timeout');
   });
   it('every follow-up prompt', () => {
     const home = game.rosters.home.players[0].playerId;

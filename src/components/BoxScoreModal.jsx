@@ -1,6 +1,8 @@
 import { RULES } from '../rules/ncaa.js';
 import { boxScoreReducer, formatPct } from '../reducers/boxScoreReducer.js';
 import { scoreReducer } from '../reducers/scoreReducer.js';
+import { onCourtReducer } from '../reducers/onCourtReducer.js';
+import { gamePhaseReducer } from '../reducers/gamePhaseReducer.js';
 import { periodLabel } from '../reducers/periodLabel.js';
 import { classShort } from '../data/ncaaTeams.js';
 import { Modal } from './ui.jsx';
@@ -25,14 +27,14 @@ const COLUMNS = [
   { key: 'dreb', label: 'DREB' },
   { key: 'reb', label: 'REB', bold: true },
   { key: 'ast', label: 'AST' },
-  { key: 'tov', label: 'TO' },
+  { key: 'tov', label: 'TOV' }, // TOV = turnovers; TO is kept for timeouts
   { key: 'stl', label: 'STL' },
   { key: 'blk', label: 'BLK' },
   { key: 'fouls', label: 'PF' },
   { key: 'plusMinus', label: '+/-', render: (r) => (r.plusMinus == null ? '' : signed(r.plusMinus)) },
 ];
 
-function TeamTable({ team, rows, totals }) {
+function TeamTable({ team, rows, totals, onCourt = null }) {
   const totalsRow = { ...totals, plusMinus: null };
   return (
     <div className="print-container">
@@ -59,6 +61,14 @@ function TeamTable({ team, rows, totals }) {
               <tr key={row.playerId} className={`border-b border-slate-100 ${row.dq || row.ejected ? 'text-slate-400' : ''}`}>
                 <td className="py-1 pr-2 font-mono">{row.jersey ?? '—'}</td>
                 <td className="py-1 pr-2 font-medium whitespace-nowrap">
+                  {onCourt && (
+                    <span
+                      className={`mr-1.5 print:hidden ${onCourt.includes(row.playerId) ? 'text-emerald-600' : 'text-slate-300'}`}
+                      title={onCourt.includes(row.playerId) ? 'On the court' : 'On the bench'}
+                    >
+                      {onCourt.includes(row.playerId) ? '●' : '○'}
+                    </span>
+                  )}
                   <span className={row.dq || row.ejected ? 'line-through' : ''}>{row.name}</span>
                   {row.ejected ? ' (ejected)' : row.dq ? ' (DQ)' : ''}
                 </td>
@@ -108,6 +118,9 @@ function TeamTable({ team, rows, totals }) {
 export default function BoxScoreModal({ game, onClose }) {
   const box = boxScoreReducer(game.events, game.rosters);
   const score = scoreReducer(game.events);
+  // ● on the court / ○ on the bench, while the game is going.
+  const live = gamePhaseReducer(game.events).phase !== 'ended';
+  const onCourt = live ? onCourtReducer(game.events, game.rosters) : null;
 
   return (
     <Modal title="Box score" onClose={onClose} wide>
@@ -161,8 +174,8 @@ export default function BoxScoreModal({ game, onClose }) {
           </div>
         )}
 
-        <TeamTable team={game.rosters.home} rows={box.rows.home} totals={box.totals.home} />
-        <TeamTable team={game.rosters.away} rows={box.rows.away} totals={box.totals.away} />
+        <TeamTable team={game.rosters.home} rows={box.rows.home} totals={box.totals.home} onCourt={onCourt?.home} />
+        <TeamTable team={game.rosters.away} rows={box.rows.away} totals={box.totals.away} onCourt={onCourt?.away} />
       </div>
     </Modal>
   );

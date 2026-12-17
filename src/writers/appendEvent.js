@@ -23,7 +23,7 @@ export function _setClock(fn) {
   now = fn ?? (() => Date.now());
 }
 
-export function appendEvent(game, { type, team = null, playerId = null, period, payload = {}, groupSeq = null }) {
+export function appendEvent(game, { type, team = null, playerId = null, period, payload = {}, groupSeq = null, clock = null }) {
   if (!isKnownEventType(type)) {
     throw new Error(`Unknown event type: ${type}`);
   }
@@ -50,6 +50,8 @@ export function appendEvent(game, { type, team = null, playerId = null, period, 
     payload,
   };
   if (groupSeq != null) event.groupSeq = groupSeq;
+  // Game-clock reading when the event was saved ("9:37"), if the clock was in use.
+  if (clock != null) event.clock = clock;
 
   return { ...game, events: [...events, event] };
 }
