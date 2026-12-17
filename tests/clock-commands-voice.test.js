@@ -162,3 +162,13 @@ describe('quick free throw from the scoring surface', () => {
     expect(promptAfter([{ type: 'FT_MADE', team: 'home', playerId: 'H1', payload: {} }])).toBe(null);
   });
 });
+
+describe('undo and redo keep the clock reading', () => {
+  it('popLastGroup carries clock into the redo inputs', async () => {
+    const { popLastGroup } = await import('../src/writers/undo.js');
+    const events = [{ seq: 1, groupSeq: 1, type: 'SHOT', team: 'home', playerId: 'p1', payload: { made: true, value: 2 }, clock: '9:37' }];
+    const [rest, removed] = popLastGroup(events);
+    expect(rest).toEqual([]);
+    expect(removed[0].clock).toBe('9:37');
+  });
+});
