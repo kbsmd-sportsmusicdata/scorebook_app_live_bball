@@ -187,9 +187,13 @@ export default function GameScreen({
         answer({ playerId: input.playerId });
         return { ok: true, message };
       }
-      if (prompt.kind === 'rebound' && input.type === 'REBOUND') {
-        const offensive = input.team === prompt.shotTeam;
-        answer({ side: input.team, playerId: input.playerId });
+      // A rebound typed while "Blocked?" is open means no block, then the rebound.
+      const reboundPrompt = prompt.kind === 'block' ? answerPrompt(prompt, { skip: true }).next : prompt;
+      if (reboundPrompt?.kind === 'rebound' && input.type === 'REBOUND') {
+        const offensive = input.team === reboundPrompt.shotTeam;
+        const { inputs } = answerPrompt(reboundPrompt, { side: input.team, playerId: input.playerId });
+        onExtendGroup(stamp(inputs));
+        setPrompt(null);
         return { ok: true, message: `${who(input)}: ${offensive ? 'offensive' : 'defensive'} rebound` };
       }
     }
