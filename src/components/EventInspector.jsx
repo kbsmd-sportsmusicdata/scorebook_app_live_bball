@@ -91,7 +91,7 @@ export default function EventInspector({ game, onAppend }) {
               >
                 <option value="home">home — {rosters.home.name}</option>
                 <option value="away">away — {rosters.away.name}</option>
-                {type === 'TIMEOUT' && <option value="league">league (mandatory)</option>}
+                {type === 'TIMEOUT' && <option value="league">league (media)</option>}
               </select>
             </label>
           )}

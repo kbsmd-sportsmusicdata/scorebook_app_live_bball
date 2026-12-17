@@ -21,3 +21,12 @@
     margin: 0.5in;
   }
 }
+
+/* iPad: no double-tap zoom or grey tap flash on the scoring buttons */
+button {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  padding-bottom: env(safe-area-inset-bottom);
+}

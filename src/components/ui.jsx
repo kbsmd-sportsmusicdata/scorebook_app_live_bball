@@ -3,14 +3,14 @@
 // isStatic: when true, tapping the backdrop does NOT dismiss — only the ✕ or
 // an explicit button. Use for confirmations, where a stray tap (or a tablet
 // "ghost tap" from the tap that opened the modal) must never eat the dialog.
-export function Modal({ title, onClose, children, isStatic = false }) {
+export function Modal({ title, onClose, children, isStatic = false, wide = false }) {
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 p-4"
       onClick={isStatic ? undefined : onClose}
     >
       <div
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-xl"
+        className={`max-h-[90vh] w-full ${wide ? 'max-w-6xl' : 'max-w-lg'} overflow-y-auto rounded-2xl bg-white p-5 shadow-xl`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">
@@ -46,13 +46,13 @@ export function PlayerChip({ player, color, onClick, disabled, selected, note })
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`flex items-center gap-2 rounded-full border-2 px-3 py-1.5 text-sm font-medium transition
+      className={`flex min-h-11 items-center gap-2 rounded-full border-2 px-3 py-2 text-sm font-medium transition
         ${selected ? 'text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'}
         ${disabled ? 'cursor-not-allowed opacity-40' : ''}`}
       style={selected ? { backgroundColor: color, borderColor: color } : undefined}
     >
       <span
-        className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${selected ? 'bg-white/25 text-white' : 'text-white'}`}
+        className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold ${selected ? 'bg-white/25 text-white' : 'text-white'}`}
         style={selected ? undefined : { backgroundColor: color }}
       >
         {player.jersey ?? '—'}

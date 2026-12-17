@@ -1,28 +1,42 @@
-import { useMemo, useState } from 'react';
-import rosterCsv from '../docs/rosters/wpba_2026_rosters_master.csv?raw';
-import { parseRosters } from './data/parseRosters.js';
+import { useEffect, useState } from 'react';
+import { loadTeams } from './data/ncaaTeams.js';
 import { createGame } from './writers/createGame.js';
-import { appendEvents } from './writers/appendEvent.js';
+import { appendEvents, appendToLastGroup } from './writers/appendEvent.js';
 import { popLastGroup } from './writers/undo.js';
+import { loadSavedGame, saveGame, clearSavedGame } from './writers/autosave.js';
 import SetupScreen from './components/SetupScreen.jsx';
 import GameScreen from './components/GameScreen.jsx';
 
 // The game document { meta, rosters, events } is the ONLY persistent state.
 // Everything on screen derives from game.events via reducers.
 //
-// undoStack lives ALONGSIDE the game (not inside it) — it's session-only
-// scaffolding, not part of what a JSON export/import must round-trip
-// (spec/test-scenarios.md Scenario 14 asserts "no derived fields in the JSON").
-// Each entry is one undo-group's worth of append inputs.
+// Autosave: the game document is written to this device (localStorage) after
+// every change and restored on load, so a refresh, a closed tab or a dead
+// battery never loses a game. Exit clears it.
+//
+// undoStack lives ALONGSIDE the game (not inside it): session-only
+// scaffolding, not part of what a JSON export/import must round-trip.
 export default function App() {
-  const { teams } = useMemo(() => parseRosters(rosterCsv), []);
-  const [game, setGame] = useState(null);
+  const [teams, setTeams] = useState(null);
+  const [game, setGame] = useState(() => loadSavedGame());
   const [undoStack, setUndoStack] = useState([]);
-  // Krystal's Phase 4 rule: the FIRST undo after a commit fires immediately;
-  // the second-in-a-row asks for confirmation. Any commit or redo resets it.
+  // The FIRST undo after a commit fires immediately; the second-in-a-row asks
+  // for confirmation. Any commit or redo resets it.
   const [pendingConfirm, setPendingConfirm] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    if (game) setSaved(saveGame(game));
+  }, [game]);
+
+  useEffect(() => {
+    if (!game && !teams) loadTeams().then(setTeams);
+  }, [game, teams]);
 
   if (!game) {
+    if (!teams) {
+      return <main className="flex min-h-screen items-center justify-center bg-slate-100 text-sm text-slate-500">Loading teams…</main>;
+    }
     return (
       <SetupScreen
         teams={teams}
@@ -38,6 +52,13 @@ export default function App() {
   const commitGroup = (inputs) => {
     setGame(appendEvents(game, inputs));
     setUndoStack([]); // standard undo/redo semantic: any new action wipes redo history
+    setPendingConfirm(false);
+  };
+
+  // A follow-up stat (assist, block, rebound, steal) joins the play it answers.
+  const extendGroup = (inputs) => {
+    setGame((current) => appendToLastGroup(current, inputs));
+    setUndoStack([]);
     setPendingConfirm(false);
   };
 
@@ -72,13 +93,11 @@ export default function App() {
     setPendingConfirm(false);
   };
 
-  const correct = (voidsSeq, reason) =>
-    commitGroup([{ type: 'CORRECTION', payload: { voidsSeq, reason } }]);
+  const correct = (voidsSeq, reason) => commitGroup([{ type: 'CORRECTION', payload: { voidsSeq, reason } }]);
 
   const importGame = (restored) => {
-    // S14: import replaces the current game with the log-derived document.
-    // Undo/redo history is intentionally lost — it lives alongside the game,
-    // not inside it, and doesn't survive a round-trip through JSON.
+    // Import replaces the current game with the log-derived document. Undo/redo
+    // history is intentionally lost: it does not survive a JSON round-trip.
     setGame(restored);
     setUndoStack([]);
     setPendingConfirm(false);
@@ -87,10 +106,12 @@ export default function App() {
   return (
     <GameScreen
       game={game}
+      saved={saved}
       undoAvailable={game.events.length > 0}
       redoAvailable={undoStack.length > 0}
       pendingConfirm={pendingConfirm}
       onCommitGroup={commitGroup}
+      onExtendGroup={extendGroup}
       onUndo={undoOne}
       onUndoGroups={undoGroups}
       onRedo={redoOne}
@@ -98,7 +119,8 @@ export default function App() {
       onImport={importGame}
       onDismissConfirm={() => setPendingConfirm(false)}
       onExit={() => {
-        if (window.confirm('Exit this game? The event log will be discarded (no persistence until Phase 5).')) {
+        if (window.confirm('Exit this game? It will be removed from this device. Export it first if you want to keep it.')) {
+          clearSavedGame();
           setGame(null);
           setUndoStack([]);
           setPendingConfirm(false);

@@ -35,9 +35,9 @@ describe('logReducer', () => {
     ev(1, 'SHOT_MADE', 'home', '675230-3', { points: 2 }),
     ev(1, 'FOUL', 'away', '675231-22', { foulType: 'personal', shooting: true }),
     ev(1, 'FT_MISSED', 'home', '675230-3', { attemptOf: { n: 1, of: 2 }, context: 'bonus' }),
-    ev(1, 'TIMEOUT', 'league', null, { toType: 'mandatory' }),
+    ev(1, 'TIMEOUT', 'league', null, { toType: 'media' }),
     ev(1, 'SUB_IN', 'home', '675230-rokia-doumbia'),
-    ev(1, 'LAST_TWO_START'),
+    ev(1, 'REBOUND', 'home', null, { offensive: true }),
     ev(1, 'CORRECTION', null, null, { voidsSeq: 2, reason: 'wrong shooter' }),
     ev(1, 'PERIOD_END'),
   ];
@@ -45,7 +45,7 @@ describe('logReducer', () => {
 
   it('resolves player names, jerseys, and team names', () => {
     expect(log[1].text).toBe('#3 Alayna Contreras (Oakland Swish) made a 2-point shot');
-    expect(log[2].text).toBe('personal foul, shooting on #22 Bianca Mcgee (Alameda Wolves)');
+    expect(log[2].text).toBe('Personal foul, shooting on #22 Bianca Mcgee (Alameda Wolves)');
     expect(log[3].text).toBe('#3 Alayna Contreras (Oakland Swish) missed free throw 1 of 2 (bonus)');
   });
 
@@ -53,13 +53,16 @@ describe('logReducer', () => {
     expect(log[5].text).toBe('Rokia Doumbia (Oakland Swish) checks in');
   });
 
-  it("Scenario 11's exact league-mandatory timeout entry", () => {
-    expect(log[4].text).toBe('League mandatory timeout (60s)');
+  it('media timeout entry', () => {
+    expect(log[4].text).toBe('Media timeout');
+  });
+
+  it('team rebounds read as the team, not a player', () => {
+    expect(log[6].text).toBe('Offensive team rebound — Oakland Swish');
   });
 
   it('labels clock events with period names', () => {
     expect(log[0].text).toBe('Start of Q1');
-    expect(log[6].text).toBe('Last two minutes of Q1 — penalty rules armed');
     expect(log[8].text).toBe('End of Q1');
   });
 

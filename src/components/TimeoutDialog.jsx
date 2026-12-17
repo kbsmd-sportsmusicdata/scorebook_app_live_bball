@@ -1,77 +1,63 @@
 import { useState } from 'react';
-import { WPBA } from '../rules/wpba.js';
+import { RULES } from '../rules/ncaa.js';
 import { timeoutsReducer } from '../reducers/timeoutsReducer.js';
-import { teamFoulsReducer } from '../reducers/teamFoulsReducer.js';
 import { onCourtReducer } from '../reducers/onCourtReducer.js';
-import { gamePhaseReducer } from '../reducers/gamePhaseReducer.js';
 import { buildExcessiveTimeoutGroup } from '../writers/foulWizard.js';
-import { slugify } from '../data/parseRosters.js';
 import { Modal, PlayerChip } from './ui.jsx';
 
-// Timeout flow (Phase 3). This flow — never the foul wizard — is the entry
-// point for the excessive-timeout technical (dry-run finding 2): it already
-// knows the remaining count is zero before anything is tapped, so it offers
-// the conversion itself and emits the linked TIMEOUT + FOUL pair.
+// Timeout flow. This flow (never the foul wizard) is the entry point for the
+// excessive-timeout team technical: it already knows a team has nothing left,
+// so it offers the conversion itself and emits TIMEOUT + team-technical FOUL
+// + the technical's free throws as one undo-group.
+
+const LABEL = { thirty: '30-second', full: 'Full' };
 
 export default function TimeoutDialog({ game, onCommitGroup, onClose }) {
   const { rosters } = game;
   const timeouts = timeoutsReducer(game.events);
-  const phase = gamePhaseReducer(game.events);
-  const { lastTwoArmed } = teamFoulsReducer(game.events);
   const onCourt = onCourtReducer(game.events, rosters);
   const [excessiveTeam, setExcessiveTeam] = useState(null);
-  const [ftShooter, setFtShooter] = useState(null);
-  const [advance, setAdvance] = useState(false);
+  const [shooterId, setShooterId] = useState(null);
+  const [ftResults, setFtResults] = useState([]);
 
-  // ≤2:00 of Q4 or OT: after a 30s timeout the ball may be advanced (record-keeping only)
-  const advanceOffered = lastTwoArmed && phase.period != null && phase.period >= WPBA.periods;
-
-  const headCoachId = (side) => {
-    const hc = rosters[side].coaches.find((c) => c.role === 'Head Coach');
-    return hc?.coachId ?? `${rosters[side].teamId}-coach-${slugify(hc?.name ?? 'head-coach')}`;
-  };
-
-  const takeThirty = (side) => {
-    if (timeouts[side].remaining <= 0) {
-      setExcessiveTeam(side); // offer the conversion — the flow already knows
-      return;
-    }
-    onCommitGroup([{ type: 'TIMEOUT', team: side, payload: { toType: 'thirty', ...(advance ? { advance: true } : {}) } }]);
+  const take = (side, toType) => {
+    onCommitGroup([{ type: 'TIMEOUT', team: side, payload: { toType } }]);
     onClose();
   };
 
   if (excessiveTeam) {
     const shootingSide = excessiveTeam === 'home' ? 'away' : 'home';
-    const commitExcessive = (ftResult) => {
-      onCommitGroup(
-        buildExcessiveTimeoutGroup({ team: excessiveTeam, coachId: headCoachId(excessiveTeam), ftResult }),
-      );
+    const count = RULES.technicals.freeThrows;
+    const record = (made) => {
+      const next = [...ftResults, { made, shooterId }];
+      if (next.length < count) {
+        setFtResults(next);
+        return;
+      }
+      onCommitGroup(buildExcessiveTimeoutGroup({ team: excessiveTeam, ftResults: next }));
       onClose();
     };
     return (
-      <Modal title="No timeouts remaining" onClose={onClose}>
+      <Modal title="Excessive timeout" onClose={onClose}>
         <p className="mb-3 text-sm text-slate-700">
-          <span className="font-bold" style={{ color: rosters[excessiveTeam].color }}>{rosters[excessiveTeam].name}</span>{' '}
-          has no 30-second timeouts left in this {timeouts.window?.startsWith('OT') ? 'overtime' : 'half'}. Record as an{' '}
-          <span className="font-bold">excessive timeout</span>? That is a technical on the head coach — 1 FT to the
-          opponent <span className="font-bold">plus loss of possession</span> (the one technical that flips it).
+          <span className="font-bold" style={{ color: rosters[excessiveTeam].color }}>{rosters[excessiveTeam].name}</span> has no
+          timeouts left. An excessive timeout is a team technical: {count} free throws for the opponent, then their ball at the division line.
         </p>
-        <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">FT shooter (any player in the game)</p>
+        <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
+          Free throw {ftResults.length + 1} of {count}: shooter (any player in the game)
+        </p>
         <div className="mb-3 flex flex-wrap gap-1.5">
           {onCourt[shootingSide].map((id) => {
             const p = rosters[shootingSide].players.find((x) => x.playerId === id) ?? { name: id, jersey: null };
-            return <PlayerChip key={id} player={p} color={rosters[shootingSide].color} selected={ftShooter === id} onClick={() => setFtShooter(id)} />;
+            return <PlayerChip key={id} player={p} color={rosters[shootingSide].color} selected={shooterId === id} onClick={() => setShooterId(id)} />;
           })}
         </div>
         <div className="flex gap-2">
-          <button type="button" disabled={!ftShooter} onClick={() => commitExcessive({ made: true, shooterId: ftShooter })} className="flex-1 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white disabled:opacity-40">
-            FT Made
+          <button type="button" disabled={!shooterId} onClick={() => record(true)} className="flex-1 rounded-xl bg-emerald-600 px-4 py-4 text-base font-bold text-white disabled:opacity-40">
+            Made
           </button>
-          <button type="button" disabled={!ftShooter} onClick={() => commitExcessive({ made: false, shooterId: ftShooter })} className="flex-1 rounded-xl bg-slate-600 px-4 py-3 text-sm font-bold text-white disabled:opacity-40">
-            FT Missed
-          </button>
-          <button type="button" onClick={() => commitExcessive(null)} className="rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-600">
-            Record FT later
+          <button type="button" disabled={!shooterId} onClick={() => record(false)} className="flex-1 rounded-xl bg-slate-600 px-4 py-4 text-base font-bold text-white disabled:opacity-40">
+            Missed
           </button>
         </div>
       </Modal>
@@ -80,41 +66,53 @@ export default function TimeoutDialog({ game, onCommitGroup, onClose }) {
 
   return (
     <Modal title="Timeout" onClose={onClose}>
-      <div className="flex flex-col gap-2">
-        {['home', 'away'].map((side) => (
-          <button
-            key={side}
-            type="button"
-            onClick={() => takeThirty(side)}
-            className="flex items-center justify-between rounded-xl border-2 border-slate-200 px-4 py-3 text-sm font-bold text-slate-800 hover:border-slate-400"
-          >
-            <span style={{ color: rosters[side].color }}>{rosters[side].name} — 30s</span>
-            <span className={`text-xs font-semibold ${timeouts[side].remaining === 0 ? 'text-red-600' : 'text-slate-500'}`}>
-              {timeouts[side].remaining} left this {timeouts.window?.startsWith('OT') ? 'OT' : 'half'}
-              {timeouts[side].remaining === 0 && ' — excessive!'}
-            </span>
-          </button>
-        ))}
+      <div className="flex flex-col gap-3">
+        {['home', 'away'].map((side) => {
+          const t = timeouts[side];
+          return (
+            <div key={side} className="rounded-xl border-2 border-slate-200 p-3">
+              <p className="mb-2 text-sm font-bold" style={{ color: rosters[side].color }}>
+                {rosters[side].name}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {['thirty', 'full'].map((toType) => (
+                  <button
+                    key={toType}
+                    type="button"
+                    disabled={t[toType] <= 0}
+                    onClick={() => take(side, toType)}
+                    className="flex-1 rounded-lg bg-slate-100 px-3 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-200 disabled:opacity-40"
+                  >
+                    {LABEL[toType]} <span className="text-xs text-slate-500">({t[toType]} left)</span>
+                  </button>
+                ))}
+                {t.remaining === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setExcessiveTeam(side)}
+                    className="flex-1 rounded-lg bg-red-600 px-3 py-3 text-sm font-semibold text-white"
+                  >
+                    Excessive (team technical)
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
         <button
           type="button"
-          disabled={!timeouts.mandatoryAvailableThisPeriod}
+          disabled={!timeouts.mediaAvailableThisPeriod}
           onClick={() => {
-            onCommitGroup([{ type: 'TIMEOUT', team: 'league', payload: { toType: 'mandatory' } }]);
+            onCommitGroup([{ type: 'TIMEOUT', team: 'league', payload: { toType: 'media' } }]);
             onClose();
           }}
           className="flex items-center justify-between rounded-xl border-2 border-slate-200 px-4 py-3 text-sm font-bold text-slate-800 hover:border-slate-400 disabled:opacity-40"
         >
-          <span>League mandatory (60s)</span>
+          <span>Media timeout</span>
           <span className="text-xs font-semibold text-slate-500">
-            {timeouts.mandatoryAvailableThisPeriod ? 'first dead ball ≤4:59 — charged to neither team' : 'already taken this quarter'}
+            {timeouts.mediaAvailableThisPeriod ? 'first dead ball at or under 5:00, charged to neither team' : 'already taken this quarter'}
           </span>
         </button>
-        {advanceOffered && (
-          <label className="mt-1 flex items-center gap-2 text-xs text-slate-600">
-            <input type="checkbox" checked={advance} onChange={(e) => setAdvance(e.target.checked)} />
-            Ball advanced to frontcourt (28-ft) — the ≤2:00 advance rule (record-keeping only)
-          </label>
-        )}
       </div>
     </Modal>
   );

@@ -14,7 +14,6 @@ export function templateFor(type, events) {
       template.period = (currentPeriod(events) ?? 0) + 1;
       break;
     case 'PERIOD_END':
-    case 'LAST_TWO_START':
       template.period = currentPeriod(events) ?? 1;
       break;
     case 'CORRECTION':

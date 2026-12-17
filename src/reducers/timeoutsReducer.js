@@ -1,51 +1,53 @@
-import { WPBA } from '../rules/wpba.js';
+import { RULES } from '../rules/ncaa.js';
 import { activeEvents } from './voids.js';
 import { currentPeriod } from '../writers/appendEvent.js';
 
-// Pure function over events[]: 30-second timeouts remaining per team in the
-// CURRENT allotment window (S11). Landed in Phase 3 rather than Phase 5
-// because the excessive-timeout technical's entry point is the TIMEOUT flow,
-// which must know the remaining count is zero (dry-run finding 2).
+// Pure function over events[]: charged timeouts remaining per team.
 //
-// Allotment windows: 1st half (Q1–Q2) and 2nd half (Q3–Q4) each grant
-// perTeamPerHalf.thirtySecond with NO carryover; every OT period grants its
-// own overtimePerTeam.thirtySecond. League mandatory timeouts are charged to
-// neither team; excessive timeouts never decrement (there was nothing left).
+// NCAA women's (Rule 5-14.9 / 5-14.10): the allotment is per GAME, not per
+// half — 3 thirty-second + 1 full (media format) or + 2 full (non-media).
+// Each overtime adds one more 30-second timeout on top of whatever is unused.
+// Media timeouts are charged to neither team; excessive timeouts never
+// decrement (there was nothing left — they cost a team technical instead).
 
-export function timeoutWindow(period) {
-  if (period == null) return null;
-  if (period > WPBA.periods) return `OT${period - WPBA.periods}`;
-  return period <= WPBA.periods / 2 ? 'H1' : 'H2';
+export function timeoutAllotment(period) {
+  const base = RULES.timeouts[RULES.timeouts.format];
+  const otPeriodsStarted = period != null && period > RULES.periods ? period - RULES.periods : 0;
+  return {
+    thirty: base.thirty + otPeriodsStarted * RULES.timeouts.overtimeExtraThirty,
+    full: base.full,
+  };
 }
 
 export function timeoutsReducer(events) {
   const active = activeEvents(events);
   const period = currentPeriod(active);
-  const window = timeoutWindow(period);
-  const allotment =
-    window == null
-      ? 0
-      : window.startsWith('OT')
-        ? WPBA.timeouts.overtimePerTeam.thirtySecond
-        : WPBA.timeouts.perTeamPerHalf.thirtySecond;
+  const allotment = timeoutAllotment(period);
 
-  const used = { home: 0, away: 0 };
-  let mandatoryUsedThisPeriod = 0;
+  const used = { home: { thirty: 0, full: 0 }, away: { thirty: 0, full: 0 } };
+  let mediaThisPeriod = 0;
 
   for (const event of active) {
     if (event.type !== 'TIMEOUT') continue;
-    if (event.payload?.toType === 'thirty' && timeoutWindow(event.period) === window) {
-      if (event.team === 'home' || event.team === 'away') used[event.team] += 1;
+    const toType = event.payload?.toType;
+    if ((toType === 'thirty' || toType === 'full') && (event.team === 'home' || event.team === 'away')) {
+      used[event.team][toType] += 1;
     }
-    if (event.payload?.toType === 'mandatory' && event.period === period) {
-      mandatoryUsedThisPeriod += 1;
-    }
+    if (toType === 'media' && event.period === period) mediaThisPeriod += 1;
   }
 
+  const side = (team) => {
+    const thirty = Math.max(0, allotment.thirty - used[team].thirty);
+    const full = Math.max(0, allotment.full - used[team].full);
+    return { thirty, full, remaining: thirty + full };
+  };
+
   return {
-    window,
-    home: { remaining: Math.max(0, allotment - used.home) },
-    away: { remaining: Math.max(0, allotment - used.away) },
-    mandatoryAvailableThisPeriod: period != null && mandatoryUsedThisPeriod < WPBA.timeouts.leagueMandatory.perQuarter,
+    period,
+    allotment,
+    home: side('home'),
+    away: side('away'),
+    mediaAvailableThisPeriod:
+      period != null && period <= RULES.periods && mediaThisPeriod < RULES.timeouts.mediaTimeout.perQuarter,
   };
 }

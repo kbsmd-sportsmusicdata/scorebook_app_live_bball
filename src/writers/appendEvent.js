@@ -65,3 +65,18 @@ export function appendEvents(game, inputs) {
   }
   return next;
 }
+
+// Follow-up stats (assist, block, rebound, steal) answer a prompt about the
+// play just saved. They join that play's undo-group, so one undo removes the
+// whole play. With an empty log this falls back to a fresh group.
+export function appendToLastGroup(game, inputs) {
+  const events = game.events;
+  if (events.length === 0) return appendEvents(game, inputs);
+  const last = events[events.length - 1];
+  const groupSeq = last.groupSeq ?? last.seq;
+  let next = game;
+  for (const input of inputs) {
+    next = appendEvent(next, { ...input, groupSeq });
+  }
+  return next;
+}

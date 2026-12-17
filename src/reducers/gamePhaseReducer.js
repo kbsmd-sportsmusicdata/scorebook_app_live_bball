@@ -1,12 +1,10 @@
-import { WPBA } from '../rules/wpba.js';
 import { activeEvents } from './voids.js';
 
-// Pure function over events[]: where the game is in its lifecycle, per the
-// game-phase state diagram (Regulation → OT → 2OT sudden death → Ended).
+// Pure function over events[]: where the game is in its lifecycle
+// (Regulation → OT → OT2 … → Ended). NCAA has no sudden death: overtimes
+// continue until the score is not tied at the end of one (Rule 5-9.2).
 //
 //   phase: 'pregame' | 'live' | 'break' | 'ended'
-//   suddenDeath: true while live in period ≥ periods+2 — S10: the FIRST score
-//   of any kind ends the game (a made FT counts, an offensive foul does not).
 
 export function gamePhaseReducer(events) {
   let phase = 'pregame';
@@ -23,9 +21,5 @@ export function gamePhaseReducer(events) {
     }
   }
 
-  return {
-    phase,
-    period,
-    suddenDeath: phase === 'live' && period != null && period >= WPBA.periods + 2,
-  };
+  return { phase, period };
 }

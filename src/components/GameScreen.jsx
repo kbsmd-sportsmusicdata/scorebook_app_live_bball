@@ -11,7 +11,7 @@ import UndoConfirmModal from './UndoConfirmModal.jsx';
 import RunningScorePanel from './RunningScorePanel.jsx';
 import TimeoutsPanel from './TimeoutsPanel.jsx';
 import BoxScoreModal from './BoxScoreModal.jsx';
-import StandingsModal from './StandingsModal.jsx';
+import StatPrompt from './StatPrompt.jsx';
 import ExportImportModal from './ExportImportModal.jsx';
 import { scoreReducer } from '../reducers/scoreReducer.js';
 import { teamFoulsReducer } from '../reducers/teamFoulsReducer.js';
@@ -20,8 +20,7 @@ import { onCourtReducer } from '../reducers/onCourtReducer.js';
 import { gamePhaseReducer } from '../reducers/gamePhaseReducer.js';
 import { timeoutsReducer } from '../reducers/timeoutsReducer.js';
 import { describeLastGroup, undoStepCount } from '../writers/undo.js';
-
-const SCORING_TYPES = new Set(['SHOT_MADE', 'FT_MADE']);
+import { promptAfter, answerPrompt } from '../writers/statPrompts.js';
 
 export default function GameScreen({
   game,
@@ -29,6 +28,7 @@ export default function GameScreen({
   redoAvailable,
   pendingConfirm,
   onCommitGroup,
+  onExtendGroup,
   onUndo,
   onUndoGroups,
   onRedo,
@@ -36,8 +36,9 @@ export default function GameScreen({
   onImport,
   onDismissConfirm,
   onExit,
+  saved = false,
 }) {
-  const [dialog, setDialog] = useState(null); // 'foul' | 'sub' | 'timeout' | 'history' | 'box' | 'standings' | 'export' | null
+  const [dialog, setDialog] = useState(null); // 'foul' | 'sub' | 'timeout' | 'history' | 'box' | 'export' | null
   // Undo stepper: open flag + count of undos performed inside it this visit.
   // The preview is recomputed live from game.events on every render, so each
   // confirmed pop refreshes to the next group with the modal still open.
@@ -50,20 +51,27 @@ export default function GameScreen({
   const phase = useMemo(() => gamePhaseReducer(game.events), [game.events]);
   const timeouts = useMemo(() => timeoutsReducer(game.events), [game.events]);
 
-  // Single commit path for every input flow. S10: in sudden death, the first
-  // score of any kind (a made FT counts; an offensive foul does not) ends the
-  // game — GAME_END joins the same undo-group, so undoing the score also
-  // undoes the GAME_END.
+  // The follow-up question after a play (assist / block / rebound / steal).
+  // Session-only UI state: it never goes in the game document.
+  const [prompt, setPrompt] = useState(null);
+
+  // Single commit path for every input flow. Saving a play replaces any open
+  // follow-up question with the one this play raises (if any).
   const commitGroup = (inputs) => {
-    let group = inputs;
-    if (phase.suddenDeath && inputs.some((i) => SCORING_TYPES.has(i.type))) {
-      group = [...inputs, { type: 'GAME_END', payload: { reason: 'sudden death — first score wins' } }];
-    }
-    onCommitGroup(group);
+    onCommitGroup(inputs);
+    setPrompt(promptAfter(inputs));
+  };
+
+  // A prompt answer joins the play's undo-group, so one undo removes both.
+  const answer = (choice) => {
+    const { inputs, next } = answerPrompt(prompt, choice);
+    if (inputs.length > 0) onExtendGroup(inputs);
+    setPrompt(next);
   };
 
   const tapUndo = () => {
     if (!undoAvailable) return;
+    setPrompt(null);
     if (pendingConfirm) {
       setUndoStepper({ undone: 0 });
     } else {
@@ -73,7 +81,7 @@ export default function GameScreen({
 
   return (
     <main className="min-h-screen bg-slate-100">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-6 py-3">
+      <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2">
         <div>
           <h1 className="text-lg font-bold text-slate-800">
             {game.rosters.home.name} vs {game.rosters.away.name}
@@ -81,11 +89,12 @@ export default function GameScreen({
           <p className="font-mono text-xs text-slate-400">{game.gameId}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {saved && <span className="text-xs text-slate-400" title="Saved on this device after every tap">Saved ✓</span>}
           <button
             type="button"
             disabled={!undoAvailable}
             onClick={tapUndo}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
             title={pendingConfirm ? 'Confirm the next undo step' : 'Undo the last event group'}
           >
             {pendingConfirm ? '↶ Undo…' : '↶ Undo'}
@@ -93,15 +102,18 @@ export default function GameScreen({
           <button
             type="button"
             disabled={!redoAvailable}
-            onClick={onRedo}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            onClick={() => {
+              setPrompt(null);
+              onRedo();
+            }}
+            className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
           >
             ↷ Redo
           </button>
           <button
             type="button"
             onClick={() => setDialog('history')}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             History
           </button>
@@ -109,21 +121,14 @@ export default function GameScreen({
           <button
             type="button"
             onClick={() => setDialog('box')}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             Box score
           </button>
           <button
             type="button"
-            onClick={() => setDialog('standings')}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Standings
-          </button>
-          <button
-            type="button"
             onClick={() => setDialog('export')}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             Export
           </button>
@@ -131,21 +136,21 @@ export default function GameScreen({
           <button
             type="button"
             onClick={onExit}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+            className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
           >
             Exit
           </button>
         </div>
       </header>
 
-      <div className="mx-auto flex max-w-6xl flex-col gap-4 p-6">
+      <div className="mx-auto flex max-w-6xl flex-col gap-4 p-3 md:p-6">
         <ScoreBar score={score} rosters={game.rosters} teamFouls={teamFouls} />
+        <StatPrompt prompt={phase.phase === 'live' ? prompt : null} game={game} onCourt={onCourt} onAnswer={answer} />
         <ScoringSurface
           game={game}
           phase={phase}
           onCourt={onCourt}
           playerStats={playerStats}
-          lastTwoArmed={teamFouls.lastTwoArmed}
           onCommitGroup={commitGroup}
           onOpenFoul={() => setDialog('foul')}
           onOpenSub={() => setDialog('sub')}
@@ -166,6 +171,7 @@ export default function GameScreen({
         <HistoryModal
           game={game}
           onUndoToSeq={(_seq, n) => {
+            setPrompt(null);
             onUndoGroups(n);
             setDialog(null);
           }}
@@ -177,7 +183,6 @@ export default function GameScreen({
         />
       )}
       {dialog === 'box' && <BoxScoreModal game={game} onClose={() => setDialog(null)} />}
-      {dialog === 'standings' && <StandingsModal game={game} onClose={() => setDialog(null)} />}
       {dialog === 'export' && (
         <ExportImportModal
           game={game}

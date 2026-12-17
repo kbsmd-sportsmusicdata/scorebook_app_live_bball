@@ -1,9 +1,12 @@
-// The full v2 event taxonomy from spec/project-plan.md §2 (MVP scope RESOLVED:
-// SHOT_MISSED is in; REBOUND/ASSIST are reserved payload fields, not events).
+// The event taxonomy. NCAA version: the stat events (REBOUND, ASSIST,
+// TURNOVER, STEAL, BLOCK) are first-class events, appended into the SAME
+// undo-group as the play that produced them (a miss + its block + its
+// rebound undo together). The old reserved payload fields (assistedBy /
+// reboundedBy) are gone — the linked event IS the link.
 //
 // Every event shares the envelope:
 //   { seq, ts, period, type, team, playerId, payload }
-// team is 'home' | 'away' | 'league' (mandatory timeouts) | null (clock/admin).
+// team is 'home' | 'away' | 'league' (media timeouts) | null (clock/admin).
 //
 // `payloadTemplate` seeds the dev event inspector's payload editor — it is
 // documentation-by-example, not validation. Reducers are the source of truth
@@ -11,20 +14,28 @@
 
 export const EVENT_TYPES = {
   // Scoring — misses carry shotValue so a miss and a make are structurally
-  // symmetric (a missed 3 with a shooting foul awards 3 FTs — Scenario 4).
-  // assistedBy / reboundedBy are reserved-but-null until a post-MVP phase.
+  // symmetric (a missed 3 with a shooting foul awards 3 FTs).
   SHOT_MADE: {
     category: 'scoring',
     needsTeam: true,
     needsPlayer: true,
-    payloadTemplate: { points: 2, assistedBy: null },
+    payloadTemplate: { points: 2 },
   },
   SHOT_MISSED: {
     category: 'scoring',
     needsTeam: true,
     needsPlayer: true,
-    payloadTemplate: { shotValue: 2, assistedBy: null, reboundedBy: null },
+    payloadTemplate: { shotValue: 2 },
   },
+
+  // Box-score stats. playerId may be null for TEAM rebounds / team turnovers
+  // (team is always set). REBOUND.offensive is relative to the rebounding
+  // team: true = it was that team's own miss.
+  REBOUND: { category: 'stat', needsTeam: true, needsPlayer: false, payloadTemplate: { offensive: false } },
+  ASSIST: { category: 'stat', needsTeam: true, needsPlayer: true, payloadTemplate: {} },
+  TURNOVER: { category: 'stat', needsTeam: true, needsPlayer: false, payloadTemplate: {} },
+  STEAL: { category: 'stat', needsTeam: true, needsPlayer: true, payloadTemplate: {} },
+  BLOCK: { category: 'stat', needsTeam: true, needsPlayer: true, payloadTemplate: {} },
 
   // Free throws. attemptOf: { n, of } — n is the ATTEMPT NUMBER within the
   // awarded sequence and of is the total attempts awarded; whether the attempt
@@ -48,10 +59,10 @@ export const EVENT_TYPES = {
     payloadTemplate: { attemptOf: { n: 1, of: 2 }, context: 'bonus' },
   },
 
-  // Fouls — foulType: personal | technical | flagrant1 | flagrant2 | offensive.
-  // Shooting fouls add { shooting, shotValue, made, fouledPlayer } per the
-  // scenario event arrays; delayed-assessment fouls may carry
-  // eligibilityBasis: { asOfSeq } (dry-run finding 1, wired up in Phase 2).
+  // Fouls — foulType: personal | offensive | technical | flagrant1 | flagrant2.
+  // Shooting fouls add { shooting, shotValue, made, fouledPlayer }. A
+  // technical charged to a head coach carries { coach: true }; the
+  // excessive-timeout team technical carries { source: 'excessiveTimeout' }.
   FOUL: {
     category: 'foul',
     needsTeam: true,
@@ -59,16 +70,14 @@ export const EVENT_TYPES = {
     payloadTemplate: { foulType: 'personal', shooting: false },
   },
 
-  // Clock/flow — the app has no game clock; LAST_TWO_START is the scorer's
-  // tap at the 2:00 mark that arms the last-two-minutes rules (Scenario 2).
+  // Clock/flow — the app has no game clock.
   PERIOD_START: { category: 'clock', needsTeam: false, needsPlayer: false, payloadTemplate: {} },
   PERIOD_END: { category: 'clock', needsTeam: false, needsPlayer: false, payloadTemplate: {} },
-  LAST_TWO_START: { category: 'clock', needsTeam: false, needsPlayer: false, payloadTemplate: {} },
   GAME_END: { category: 'clock', needsTeam: false, needsPlayer: false, payloadTemplate: {} },
 
-  // Timeouts — toType: thirty | mandatory (league, charged to neither team)
-  // | excessive (emitted by the TIMEOUT flow with its linked technical —
-  // dry-run finding 2; wired up in Phase 3).
+  // Timeouts — toType: thirty | full | media (charged to neither team; team
+  // is 'league') | excessive (emitted by the TIMEOUT flow with its linked
+  // team technical).
   TIMEOUT: {
     category: 'timeout',
     needsTeam: true,

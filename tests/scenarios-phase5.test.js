@@ -1,10 +1,9 @@
-// Phase 5 fixtures: S11 (timeouts panel display), S12 (7-point standings),
-// S14 (export → wipe → import round-trip), plus the new derived-view
+// Phase 5 fixtures (WPBA's S12 7-point standings test was removed with the
+// standings feature): S14 (export → wipe → import round-trip), plus the new derived-view
 // reducers and their edge cases.
 import { describe, it, expect } from 'vitest';
 import { runningScoreReducer } from '../src/reducers/runningScoreReducer.js';
 import { boxScoreReducer } from '../src/reducers/boxScoreReducer.js';
-import { quarterPointsReducer } from '../src/reducers/quarterPointsReducer.js';
 import { timeoutsReducer } from '../src/reducers/timeoutsReducer.js';
 import { scoreReducer } from '../src/reducers/scoreReducer.js';
 import { teamFoulsReducer } from '../src/reducers/teamFoulsReducer.js';
@@ -36,8 +35,8 @@ const rosters = {
 };
 
 const newGame = () => ({
-  gameId: 'wpba-test',
-  meta: { homeTeamId: '675230', awayTeamId: '675231', rules: 'WPBA', createdAt: 0 },
+  gameId: 'ncaa-test',
+  meta: { homeTeamId: '675230', awayTeamId: '675231', rules: 'NCAA-WBB', createdAt: 0 },
   rosters,
   events: [],
 });
@@ -72,117 +71,6 @@ describe('runningScoreReducer', () => {
   });
 });
 
-describe('Scenario 12 — quarter points (7-point standings)', () => {
-  const scriptedRegulation = (Q1H, Q1A, Q2H, Q2A, Q3H, Q3A, Q4H, Q4A) => {
-    let g = newGame();
-    const shots = (team, points) => ({ type: 'SHOT_MADE', team, playerId: team === 'home' ? 'H1' : 'A1', payload: { points } });
-    const twos = (team, total) => Array.from({ length: total / 2 }, () => shots(team, 2));
-    const quarter = (n, home, away) => {
-      g = appendEvents(g, [{ type: 'PERIOD_START', payload: { period: n } }]);
-      if (home > 0) g = appendEvents(g, twos('home', home));
-      if (away > 0) g = appendEvents(g, twos('away', away));
-      g = appendEvents(g, [{ type: 'PERIOD_END', payload: { period: n } }]);
-    };
-    quarter(1, Q1H, Q1A);
-    quarter(2, Q2H, Q2A);
-    quarter(3, Q3H, Q3A);
-    quarter(4, Q4H, Q4A);
-    return g;
-  };
-
-  it('S12 exact scoring — 62–58 with the stated per-period splits', () => {
-    // Direct-construct an events log with the exact per-period totals from S12.
-    let g = newGame();
-    const commitScore = (period, team, total) => {
-      // Fill with 2-pointers until 1 or 0 remaining; if remainder, add a 1-point FT
-      let remaining = total;
-      while (remaining >= 2) {
-        g = appendEvents(g, [{ type: 'SHOT_MADE', team, playerId: team === 'home' ? 'H1' : 'A1', payload: { points: 2 } }]);
-        remaining -= 2;
-      }
-      while (remaining > 0) {
-        g = appendEvents(g, [{ type: 'FT_MADE', team, playerId: team === 'home' ? 'H1' : 'A1', payload: { attemptOf: { n: 1, of: 1 }, context: 'bonus' } }]);
-        remaining -= 1;
-      }
-    };
-    // Q1: home 18 – away 12
-    g = appendEvents(g, [{ type: 'PERIOD_START', payload: { period: 1 } }]);
-    commitScore(1, 'home', 18);
-    commitScore(1, 'away', 12);
-    g = appendEvents(g, [{ type: 'PERIOD_END', payload: { period: 1 } }]);
-    // Q2: home 10 – away 15
-    g = appendEvents(g, [{ type: 'PERIOD_START', payload: { period: 2 } }]);
-    commitScore(2, 'home', 10);
-    commitScore(2, 'away', 15);
-    g = appendEvents(g, [{ type: 'PERIOD_END', payload: { period: 2 } }]);
-    // Q3: 14–14
-    g = appendEvents(g, [{ type: 'PERIOD_START', payload: { period: 3 } }]);
-    commitScore(3, 'home', 14);
-    commitScore(3, 'away', 14);
-    g = appendEvents(g, [{ type: 'PERIOD_END', payload: { period: 3 } }]);
-    // Q4: 20–17
-    g = appendEvents(g, [{ type: 'PERIOD_START', payload: { period: 4 } }]);
-    commitScore(4, 'home', 20);
-    commitScore(4, 'away', 17);
-    g = appendEvents(g, [{ type: 'PERIOD_END', payload: { period: 4 } }]);
-
-    // Sanity: totals match
-    const score = scoreReducer(g.events);
-    expect(score).toMatchObject({
-      home: 62,
-      away: 58,
-      byPeriod: [
-        { period: 1, home: 18, away: 12 },
-        { period: 2, home: 10, away: 15 },
-        { period: 3, home: 14, away: 14 },
-        { period: 4, home: 20, away: 17 },
-      ],
-    });
-
-    const qp = quarterPointsReducer(g.events);
-    // Home: 3 game win + 1 (Q1) + 0 (Q2) + 0.5 (Q3 tie) + 1 (Q4) = 5.5
-    // Away: 0 game win + 0 + 1 + 0.5 + 0 = 1.5
-    expect(qp.home).toMatchObject({ quarterPoints: 2.5, gameWinPoints: 3, total: 5.5 });
-    expect(qp.away).toMatchObject({ quarterPoints: 1.5, gameWinPoints: 0, total: 1.5 });
-    expect(qp.home.total + qp.away.total).toBe(7);
-  });
-
-  it('sanity invariant: home.total + away.total === 7 for any completed game', () => {
-    const g = scriptedRegulation(2, 0, 4, 8, 6, 6, 10, 4);
-    const qp = quarterPointsReducer(g.events);
-    expect(qp.home.total + qp.away.total).toBe(7);
-  });
-
-  it("OT does NOT add quarter points (Krystal default): a game where regulation ended tied and home wins in OT", () => {
-    let g = newGame();
-    // Regulation tied 20-20 with even quarters: Q1 5-5, Q2 5-5, Q3 5-5, Q4 5-5
-    const twos = (team) => ({ type: 'SHOT_MADE', team, playerId: team === 'home' ? 'H1' : 'A1', payload: { points: 2 } });
-    const oneFt = (team) => ({ type: 'FT_MADE', team, playerId: team === 'home' ? 'H1' : 'A1', payload: { attemptOf: { n: 1, of: 1 }, context: 'bonus' } });
-    for (let p = 1; p <= 4; p++) {
-      g = appendEvents(g, [{ type: 'PERIOD_START', payload: { period: p } }]);
-      g = appendEvents(g, [twos('home'), twos('home'), oneFt('home')]); // 5 home
-      g = appendEvents(g, [twos('away'), twos('away'), oneFt('away')]); // 5 away
-      g = appendEvents(g, [{ type: 'PERIOD_END', payload: { period: p } }]);
-    }
-    // OT: home wins by 3
-    g = appendEvents(g, [{ type: 'PERIOD_START', payload: { period: 5 } }]);
-    g = appendEvents(g, [twos('home')]);
-    g = appendEvents(g, [oneFt('home')]);
-    g = appendEvents(g, [{ type: 'PERIOD_END', payload: { period: 5 } }]);
-
-    const qp = quarterPointsReducer(g.events);
-    // Regulation quarters all tied → 0.5 each per quarter × 4 = 2 each
-    expect(qp.home.quarterPoints).toBe(2);
-    expect(qp.away.quarterPoints).toBe(2);
-    // Home wins overall → 3 game-win points
-    expect(qp.home.gameWinPoints).toBe(3);
-    expect(qp.away.gameWinPoints).toBe(0);
-    expect(qp.home.total + qp.away.total).toBe(7);
-    // Explicitly: no P5 entry in the per-quarter breakdown
-    expect(qp.home.quarters).not.toHaveProperty('5');
-  });
-});
-
 describe('boxScoreReducer', () => {
   it('produces per-team totals matching scoreReducer and lists every rostered player', () => {
     let g = newGame();
@@ -203,8 +91,8 @@ describe('Scenario 14 — export → import round-trip', () => {
   const scriptedHalfCoveringEveryTaxonomyType = () => {
     let g = newGame();
     g = appendEvents(g, [{ type: 'PERIOD_START', payload: { period: 1 } }]);
-    g = appendEvents(g, [{ type: 'SHOT_MADE', team: 'home', playerId: 'H1', payload: { points: 3, assistedBy: null } }]);
-    g = appendEvents(g, [{ type: 'SHOT_MISSED', team: 'away', playerId: 'A1', payload: { shotValue: 2, assistedBy: null, reboundedBy: null } }]);
+    g = appendEvents(g, [{ type: 'SHOT_MADE', team: 'home', playerId: 'H1', payload: { points: 3 } }]);
+    g = appendEvents(g, [{ type: 'SHOT_MISSED', team: 'away', playerId: 'A1', payload: { shotValue: 2 } }]);
     g = appendEvents(g, [
       // foul + FT sequence — verifies groupSeq round-trips
       { type: 'FOUL', team: 'away', playerId: 'A2', payload: { foulType: 'personal', shooting: true, shotValue: 2, made: false, fouledPlayer: 'H1' } },
@@ -212,12 +100,24 @@ describe('Scenario 14 — export → import round-trip', () => {
       { type: 'FT_MISSED', team: 'home', playerId: 'H1', payload: { attemptOf: { n: 2, of: 2 }, context: 'shootingFoul' } },
     ]);
     g = appendEvents(g, [{ type: 'TIMEOUT', team: 'home', payload: { toType: 'thirty' } }]);
-    g = appendEvents(g, [{ type: 'TIMEOUT', team: 'league', payload: { toType: 'mandatory' } }]);
+    g = appendEvents(g, [{ type: 'TIMEOUT', team: 'league', payload: { toType: 'media' } }]);
     g = appendEvents(g, [
       { type: 'SUB_OUT', team: 'home', playerId: 'H1', payload: {} },
       { type: 'SUB_IN', team: 'home', playerId: 'H6', payload: {} },
     ]);
-    g = appendEvents(g, [{ type: 'LAST_TWO_START', payload: { period: 1 } }]);
+    g = appendEvents(g, [
+      { type: 'SHOT_MISSED', team: 'home', playerId: 'H2', payload: { shotValue: 3 } },
+      { type: 'BLOCK', team: 'away', playerId: 'A3', payload: {} },
+      { type: 'REBOUND', team: 'away', playerId: null, payload: { offensive: false } },
+    ]);
+    g = appendEvents(g, [
+      { type: 'SHOT_MADE', team: 'away', playerId: 'A4', payload: { points: 2 } },
+      { type: 'ASSIST', team: 'away', playerId: 'A5', payload: {} },
+    ]);
+    g = appendEvents(g, [
+      { type: 'TURNOVER', team: 'home', playerId: 'H3', payload: {} },
+      { type: 'STEAL', team: 'away', playerId: 'A1', payload: {} },
+    ]);
     g = appendEvents(g, [{ type: 'POSSESSION_ARROW_FLIP', payload: {} }]);
     g = appendEvents(g, [{ type: 'CORRECTION', payload: { voidsSeq: 2, reason: 'ref waved off the 3' } }]);
     g = appendEvents(g, [{ type: 'PERIOD_END', payload: { period: 1 } }]);
@@ -246,7 +146,6 @@ describe('Scenario 14 — export → import round-trip', () => {
       expect(reducer(restored.events, restored.rosters)).toEqual(reducer(source.events, source.rosters));
     }
     expect(onCourtReducer(restored.events, restored.rosters)).toEqual(onCourtReducer(source.events, source.rosters));
-    expect(quarterPointsReducer(restored.events)).toEqual(quarterPointsReducer(source.events));
     expect(runningScoreReducer(restored.events)).toEqual(runningScoreReducer(source.events));
     expect(timeoutsReducer(restored.events)).toEqual(timeoutsReducer(source.events));
   });
@@ -270,7 +169,7 @@ describe('Scenario 14 — export → import round-trip', () => {
 
   it('fileNameFor uses gameId and is safe for filesystems', () => {
     const name = fileNameFor(source);
-    expect(name).toMatch(/^wpba-test--\d{4}-\d{2}-\d{2}T/);
+    expect(name).toMatch(/^ncaa-test--\d{4}-\d{2}-\d{2}T/);
     expect(name).toMatch(/\.json$/);
     expect(name).not.toMatch(/[/\\:]/);
   });

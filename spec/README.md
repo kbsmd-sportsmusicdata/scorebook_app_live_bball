@@ -1,5 +1,7 @@
 # Scorebook v2 — Spec Set
 
+> **December 2026:** the app now scores NCAA D-I women's basketball. This spec set was written for the WPBA: its architecture, event log, undo and export rules still apply, but its rule numbers and scenarios do not. NCAA rules live in `src/rules/ncaa.js` (with rule citations) and are tested in `tests/ncaa-scenarios.test.js`. See `CLAUDE.md`.
+
 Drop this folder into the root of the Phase 0 repo as `spec/`. Everything here was written **before any implementation code**, per the project's core process rule: rules are resolved and tests are written against the rulebook, not inferred from v1 or general basketball knowledge.
 
 ## Contents

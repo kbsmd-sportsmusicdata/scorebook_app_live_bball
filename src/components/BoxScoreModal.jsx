@@ -1,79 +1,102 @@
-import { WPBA } from '../rules/wpba.js';
-import { boxScoreReducer } from '../reducers/boxScoreReducer.js';
+import { RULES } from '../rules/ncaa.js';
+import { boxScoreReducer, formatPct } from '../reducers/boxScoreReducer.js';
 import { scoreReducer } from '../reducers/scoreReducer.js';
 import { periodLabel } from '../reducers/periodLabel.js';
+import { classShort } from '../data/ncaaTeams.js';
 import { Modal } from './ui.jsx';
 
 // Box score modal + print view. Class hooks (print-container) coordinate with
 // index.css so window.print() renders only this table, not the app chrome.
+//
+// Percentages follow Krystal's display rule: a whole number shows no decimal
+// ("50", not "50.0"); anything else shows one decimal place.
 
-function pct(m, a) {
-  return a > 0 ? `${Math.round((m / a) * 100)}%` : '—';
-}
+const signed = (n) => (n > 0 ? `+${n}` : String(n));
+
+const COLUMNS = [
+  { key: 'pts', label: 'PTS', bold: true },
+  { key: 'fg', label: 'FG', render: (r) => `${r.fgm}-${r.fga}` },
+  { key: 'fgPct', label: 'FG%', render: (r) => formatPct(r.fgPct), muted: true },
+  { key: '3p', label: '3P', render: (r) => `${r.fg3m}-${r.fg3a}` },
+  { key: 'fg3Pct', label: '3P%', render: (r) => formatPct(r.fg3Pct), muted: true },
+  { key: 'ft', label: 'FT', render: (r) => `${r.ftm}-${r.fta}` },
+  { key: 'ftPct', label: 'FT%', render: (r) => formatPct(r.ftPct), muted: true },
+  { key: 'oreb', label: 'OREB' },
+  { key: 'dreb', label: 'DREB' },
+  { key: 'reb', label: 'REB', bold: true },
+  { key: 'ast', label: 'AST' },
+  { key: 'tov', label: 'TO' },
+  { key: 'stl', label: 'STL' },
+  { key: 'blk', label: 'BLK' },
+  { key: 'fouls', label: 'PF' },
+  { key: 'plusMinus', label: '+/-', render: (r) => (r.plusMinus == null ? '' : signed(r.plusMinus)) },
+];
 
 function TeamTable({ team, rows, totals }) {
+  const totalsRow = { ...totals, plusMinus: null };
   return (
     <div className="print-container">
       <h3 className="mb-1 text-sm font-bold uppercase tracking-wide" style={{ color: team.color }}>
         {team.name}
       </h3>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[520px] text-sm tabular-nums">
+        <table className="w-full min-w-[900px] text-sm tabular-nums">
           <thead>
             <tr className="border-b border-slate-300 text-left text-xs uppercase tracking-wide text-slate-500">
               <th className="py-1 pr-2 font-medium">#</th>
               <th className="py-1 pr-2 font-medium">Player</th>
-              <th className="py-1 pr-2 text-right font-medium">PTS</th>
-              <th className="py-1 pr-2 text-right font-medium">FGM/FGA</th>
-              <th className="py-1 pr-2 text-right font-medium">FG%</th>
-              <th className="py-1 pr-2 text-right font-medium">FTM/FTA</th>
-              <th className="py-1 pr-2 text-right font-medium">FT%</th>
-              <th className="py-1 pr-2 text-right font-medium">PF</th>
-              <th className="py-1 pr-2 text-right font-medium">T</th>
-              <th className="py-1 pr-2 text-left font-medium">Notes</th>
+              <th className="py-1 pr-2 font-medium">Pos</th>
+              <th className="py-1 pr-2 font-medium">Cl</th>
+              {COLUMNS.map((c) => (
+                <th key={c.key} className="py-1 pr-2 text-right font-medium">
+                  {c.label}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr
-                key={row.playerId}
-                className={`border-b border-slate-100 ${row.dq || row.ejected ? 'text-slate-400' : ''}`}
-              >
+              <tr key={row.playerId} className={`border-b border-slate-100 ${row.dq || row.ejected ? 'text-slate-400' : ''}`}>
                 <td className="py-1 pr-2 font-mono">{row.jersey ?? '—'}</td>
-                <td className={`py-1 pr-2 font-medium ${row.dq || row.ejected ? 'line-through' : ''}`}>{row.name}</td>
-                <td className="py-1 pr-2 text-right font-semibold">{row.pts}</td>
-                <td className="py-1 pr-2 text-right">
-                  {row.fgm}/{row.fga}
+                <td className="py-1 pr-2 font-medium whitespace-nowrap">
+                  <span className={row.dq || row.ejected ? 'line-through' : ''}>{row.name}</span>
+                  {row.ejected ? ' (ejected)' : row.dq ? ' (DQ)' : ''}
                 </td>
-                <td className="py-1 pr-2 text-right text-xs text-slate-500">{pct(row.fgm, row.fga)}</td>
-                <td className="py-1 pr-2 text-right">
-                  {row.ftm}/{row.fta}
-                </td>
-                <td className="py-1 pr-2 text-right text-xs text-slate-500">{pct(row.ftm, row.fta)}</td>
-                <td className={`py-1 pr-2 text-right ${row.fouls >= WPBA.playerFoulLimit - 1 ? 'font-semibold text-red-600' : ''}`}>
-                  {row.fouls}
-                </td>
-                <td className="py-1 pr-2 text-right">{row.technicals > 0 ? row.technicals : ''}</td>
-                <td className="py-1 pr-2 text-left text-xs">
-                  {row.ejected ? `Ejected${row.nextGameSuspension ? ' + suspension' : ''}` : row.dq ? 'DQ' : ''}
-                </td>
+                <td className="py-1 pr-2 text-xs text-slate-500">{row.position ?? ''}</td>
+                <td className="py-1 pr-2 text-xs text-slate-500">{classShort(row.cls)}</td>
+                {COLUMNS.map((c) => (
+                  <td
+                    key={c.key}
+                    className={`py-1 pr-2 text-right ${c.bold ? 'font-semibold' : ''} ${c.muted ? 'text-xs text-slate-500' : ''} ${
+                      c.key === 'fouls' && row.fouls >= RULES.playerFoulLimit - 1 ? 'font-semibold text-red-600' : ''
+                    }`}
+                  >
+                    {c.render ? c.render(row) : row[c.key]}
+                  </td>
+                ))}
               </tr>
             ))}
+            {(totals.teamOreb > 0 || totals.teamDreb > 0 || totals.teamTov > 0) && (
+              <tr className="border-b border-slate-100 text-slate-500">
+                <td className="py-1 pr-2"></td>
+                <td className="py-1 pr-2 italic">Team</td>
+                <td colSpan={2}></td>
+                {COLUMNS.map((c) => (
+                  <td key={c.key} className="py-1 pr-2 text-right">
+                    {c.key === 'oreb' ? totals.teamOreb || '' : c.key === 'dreb' ? totals.teamDreb || '' : c.key === 'reb' ? totals.teamOreb + totals.teamDreb || '' : c.key === 'tov' ? totals.teamTov || '' : ''}
+                  </td>
+                ))}
+              </tr>
+            )}
             <tr className="border-t-2 border-slate-400 bg-slate-50 font-bold">
               <td className="py-1 pr-2"></td>
               <td className="py-1 pr-2 uppercase tracking-wide">Totals</td>
-              <td className="py-1 pr-2 text-right">{totals.pts}</td>
-              <td className="py-1 pr-2 text-right">
-                {totals.fgm}/{totals.fga}
-              </td>
-              <td className="py-1 pr-2 text-right text-xs">{pct(totals.fgm, totals.fga)}</td>
-              <td className="py-1 pr-2 text-right">
-                {totals.ftm}/{totals.fta}
-              </td>
-              <td className="py-1 pr-2 text-right text-xs">{pct(totals.ftm, totals.fta)}</td>
-              <td className="py-1 pr-2 text-right">{totals.fouls}</td>
-              <td className="py-1 pr-2 text-right">{totals.technicals > 0 ? totals.technicals : ''}</td>
-              <td className="py-1 pr-2"></td>
+              <td colSpan={2}></td>
+              {COLUMNS.map((c) => (
+                <td key={c.key} className={`py-1 pr-2 text-right ${c.muted ? 'text-xs' : ''}`}>
+                  {c.render ? c.render(totalsRow) : totalsRow[c.key]}
+                </td>
+              ))}
             </tr>
           </tbody>
         </table>
@@ -87,12 +110,12 @@ export default function BoxScoreModal({ game, onClose }) {
   const score = scoreReducer(game.events);
 
   return (
-    <Modal title="Box score" onClose={onClose}>
+    <Modal title="Box score" onClose={onClose} wide>
       <div className="print-container flex flex-col gap-4">
         <header className="print-container flex items-baseline justify-between">
           <div>
             <div className="text-sm font-semibold text-slate-800">
-              {game.rosters.home.name} {score.home} — {score.away} {game.rosters.away.name}
+              {game.rosters.home.name} {score.home}, {game.rosters.away.name} {score.away}
             </div>
             <div className="font-mono text-xs text-slate-400">{game.gameId}</div>
           </div>
