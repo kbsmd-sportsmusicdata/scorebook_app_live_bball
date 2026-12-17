@@ -98,9 +98,14 @@ export default function GameScreen({
   }, [ticking]);
   useEffect(() => saveClock(clock), [clock]);
   // A new quarter (or an undo back across one) resets the clock to its length.
+  // A different game (an import that kept this screen mounted) loads its own clock.
   useEffect(() => {
-    if (clock.period !== phase.period) setClockState(clockForPeriod(game.gameId, phase.period));
-  }, [phase.period, clock.period, game.gameId]);
+    if (clock.gameId !== game.gameId) {
+      setClockState(loadClock(game.gameId) ?? clockForPeriod(game.gameId, phase.period));
+    } else if (clock.period !== phase.period) {
+      setClockState(clockForPeriod(game.gameId, phase.period));
+    }
+  }, [phase.period, clock.period, clock.gameId, game.gameId]);
   // Stop at 0:00, and whenever the quarter or game ends.
   const remainingMs = remainingAt(clock, now);
   useEffect(() => {
@@ -386,6 +391,8 @@ export default function GameScreen({
             setDialog(null);
           }}
           onCorrect={(voidsSeq, reason) => {
+            // A correction can void the play an open question is about.
+            setPrompt(null);
             onCorrect(voidsSeq, reason);
             setDialog(null);
           }}
@@ -397,6 +404,8 @@ export default function GameScreen({
         <ExportImportModal
           game={game}
           onImport={(imported) => {
+            setPrompt(null);
+            setTimeoutRun(null);
             onImport(imported);
             setDialog(null);
           }}

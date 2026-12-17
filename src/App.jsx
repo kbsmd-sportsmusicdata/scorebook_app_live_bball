@@ -105,6 +105,9 @@ export default function App() {
 
   return (
     <GameScreen
+      // A different game (an import) starts with fresh screen state: its own
+      // clock, no open question, no timeout countdown.
+      key={game.gameId}
       game={game}
       saved={saved}
       undoAvailable={game.events.length > 0}

@@ -6,9 +6,13 @@
 //     never change: cache first.
 //   - Team logos from ESPN's image server: cache first once seen.
 //
-// Bump VERSION to drop old caches after a change to this file.
+// The build fills in BUILD_FILES (every file Vite emits under /assets/) and
+// VERSION (a hash of that list), so the first visit caches the whole app and
+// each new deploy replaces the old caches. See precacheBuildFiles in
+// vite.config.js. Unbuilt (dev) copies keep the defaults below.
 
-const VERSION = 'v1';
+const VERSION = 'dev';
+const BUILD_FILES = [];
 const SHELL = `scorebook-shell-${VERSION}`;
 const RUNTIME = `scorebook-runtime-${VERSION}`;
 const SHELL_FILES = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png'];
@@ -18,7 +22,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(SHELL)
-      .then((cache) => cache.addAll(SHELL_FILES))
+      .then((cache) => cache.addAll([...SHELL_FILES, ...BUILD_FILES]))
       .then(() => self.skipWaiting()),
   );
 });
